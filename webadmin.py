@@ -16,13 +16,16 @@ import time
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
+import httpx
 from aiohttp import web
 
 import config as C
+import admin_deposits as D
 import stock
 import screens as S
-from db import SEGMENT_LABELS
+from db import DBError, SEGMENT_LABELS
 from fmt import credit_usdt, RATE, both, inr_only, money, rs, usdt
 
 log = logging.getLogger("webadmin")
@@ -71,16 +74,16 @@ def _ip(request) -> str:
 # ───────────────────────── layout ─────────────────────────
 CSS = """
 :root{
---canvas:#f3f4f7;--surface:#fff;--raise:#f8f9fb;--ink:#0f172a;--tx2:#475467;--mu:#7a8499;--line:#e6e8ee;--line2:#d5d9e2;
---side:#0b1220;--side2:#131b2e;--side-tx:#9aa5bd;--side-on:#fff;--side-line:rgba(255,255,255,.07);
---ac:#3451d1;--ac2:#2a41ab;--ac-soft:#eaeefd;--ac-ring:rgba(52,81,209,.28);
+--canvas:#f5f6fa;--surface:#fff;--raise:#f8f9fb;--ink:#0f172a;--tx2:#475467;--mu:#62708a;--line:#e6e8ee;--line2:#d5d9e2;
+--side:#101529;--side2:#131b2e;--side-tx:#9aa5bd;--side-on:#fff;--side-line:rgba(255,255,255,.07);
+--ac:#4b4bd2;--ac2:#3e3ebf;--ac-soft:#eeedff;--ac-ring:rgba(52,81,209,.28);
 --gr:#067647;--gr-bg:#e7f6ee;--rd:#b42318;--rd-bg:#fdecea;--am:#a15c07;--am-bg:#fdf3dc;--bl:#175cd3;--bl-bg:#e8f0fe;
---sh1:0 1px 2px rgba(16,24,40,.05);--sh2:0 8px 24px -8px rgba(16,24,40,.18);--r:12px;
+--sh1:0 1px 2px rgba(16,24,40,.05);--sh2:0 8px 24px -8px rgba(16,24,40,.18);--r:15px;
 --bubble:#e9f1f8;--bubble-tx:#10202e;--chart-grid:#e9ebf1;color-scheme:light}
 [data-theme=dark]{
---canvas:#0a0f1a;--surface:#111827;--raise:#161e2f;--ink:#eef1f7;--tx2:#b4bccd;--mu:#8089a0;--line:#1f2937;--line2:#2b3648;
+--canvas:#0a0f1a;--surface:#111827;--raise:#161e2f;--ink:#eef1f7;--tx2:#b4bccd;--mu:#9aa8c1;--line:#1f2937;--line2:#2b3648;
 --side:#070b14;--side2:#0f1626;--side-line:rgba(255,255,255,.06);
---ac:#7b93ff;--ac2:#9fb0ff;--ac-soft:rgba(123,147,255,.14);--ac-ring:rgba(123,147,255,.35);
+--ac:#a4abff;--ac2:#c2c6ff;--ac-soft:#292c4f;--ac-ring:rgba(123,147,255,.35);
 --gr:#4ade9a;--gr-bg:rgba(74,222,154,.12);--rd:#ff8a8a;--rd-bg:rgba(255,120,120,.12);--am:#f5be5c;--am-bg:rgba(245,190,92,.12);--bl:#8ab4ff;--bl-bg:rgba(138,180,255,.12);
 --sh1:none;--sh2:0 8px 24px -8px rgba(0,0,0,.6);--bubble:#1c2b3b;--bubble-tx:#e8eef5;--chart-grid:#1c2535;color-scheme:dark}
 *{box-sizing:border-box}
@@ -237,6 +240,89 @@ h1{font-size:22px}.flash{left:16px;right:16px;max-width:none}
 .search input{min-width:0;width:100%}.search{flex:1 1 100%}
 .auth{grid-template-columns:1fr}.auth .art{display:none}
 }
+/* Navigation and payment reports */
+.main{margin:0 auto}.side{background:linear-gradient(175deg,#181e3a,var(--side) 46%)}
+.nav a.on{background:#343868}.nav a.on svg{color:#caceff}.nav .sec{color:#939dba}
+.logo,.kpi.hero{background:linear-gradient(120deg,#34339d,#5759ed)}
+.kpi .v{padding-right:0;font-size:clamp(21px,1.9vw,28px);overflow-wrap:anywhere}
+.kpi .ic{top:12px;right:12px;width:29px;height:29px}
+.kpi .k{margin-right:24px}
+.kpi:nth-child(2) .ic{background:var(--gr-bg);color:var(--gr)}
+.kpi:nth-child(3) .ic{background:var(--am-bg);color:var(--am)}
+.quick.ib{display:flex;align-items:center;gap:9px;width:auto;padding:0 10px;font:inherit;font-size:13px;color:var(--tx2)}
+.quick kbd{font:11px system-ui;padding:0 5px;border-radius:4px;border:1px solid var(--line);background:var(--raise)}
+.dock,#theme .day,[data-theme=dark] #theme .night{display:none}
+[data-theme=dark] #theme .day{display:block}
+dialog{border:1px solid var(--line2);border-radius:19px;width:min(440px,92vw);color:var(--ink);background:var(--surface);padding:24px;box-shadow:var(--sh2)}
+dialog::backdrop{background:#0a102577;backdrop-filter:blur(4px)}
+dialog h2{font-size:19px;margin:0 0 20px}dialog p{overflow-wrap:anywhere}
+dialog form[method=dialog]{float:right}dialog form[method=get]{display:grid;gap:10px}
+dialog .btn.g{justify-content:flex-start;min-height:44px}dialog input{width:100%}
+dialog .copy-ref{border:none;background:none;color:var(--ac);cursor:pointer;float:right;font-weight:600}
+dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12px}dialog dd{margin:2px 0;overflow-wrap:anywhere;user-select:all}
+.seg{background:var(--line);display:inline-flex;padding:4px;border-radius:11px;gap:2px}
+.seg a{color:var(--tx2);font-weight:600;padding:6px 14px;border-radius:8px;font-size:13px;text-decoration:none}
+.seg .selected{box-shadow:var(--sh1);background:var(--surface);color:var(--ac)}
+.dep-switch,.dep-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dep-caption{margin:24px 0 10px}.dep-caption h2{margin:0}.dep-caption span{font-size:12px;color:var(--mu)}
+.dep-caption a{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+.dep-filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:14px 0 18px}
+.dep-filters .search{flex:1 1 258px;min-width:0}.dep-filters .search input{width:100%;min-width:0}
+.dep-filters select{font-size:13px;padding:8px;min-height:42px}.dep-filters .btn{min-height:42px}
+.reset{font-size:13px;padding:6px;font-weight:600}
+.dep-stats{display:grid;grid-template-columns:1.25fr 1fr .8fr 1fr;gap:16px}
+.dep-stats>div{border-left:1px solid var(--line);padding-left:18px;min-width:0}
+.dep-stats>div:first-child{border:0;padding:0}
+.dep-stats span{display:flex;align-items:center;gap:7px;color:var(--mu);font-size:13px;font-weight:550}
+.dep-stats span svg{color:var(--ac)}
+.dep-stats b{display:block;letter-spacing:-.035em;margin-top:7px;font-size:clamp(20px,1.85vw,27px);line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.dep-stats small,.ledger td small{color:var(--mu);font-size:12px;font-weight:500;letter-spacing:0}
+.mix{height:9px;margin:23px 0 12px;border-radius:8px;overflow:hidden;display:flex}
+.mix i+i{border-left:2px solid var(--surface)}
+.mix-labels{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:var(--tx2)}
+.mix-labels i{display:inline-block;height:9px;width:9px;margin-right:6px;border-radius:3px}
+.mix-labels b{color:var(--ink);margin-left:3px}
+.ledger td strong+small,.ledger td[data-col=Date] small,.ledger td[data-col="Last credit"] small{display:block}
+.ledger td[data-col=Date],.ledger td[data-col="Last credit"]{font-size:13px}
+.credit-label{display:none}
+.ledger td:first-child{width:29%;white-space:normal;overflow-wrap:anywhere}
+.ledger td:last-child{text-align:right}
+.ledger .btn svg{width:14px}.ledger .btn{color:var(--ac)}
+.dep-user{color:var(--ink);display:block}.dep-user:hover{color:var(--ac)}
+.dep-user b{font-weight:650}.dep-user small{display:block;margin-top:3px}
+@media(max-width:1150px){
+.dep-stats{grid-template-columns:1.3fr 1fr}.dep-stats>div:nth-child(3){border:0;padding:0}
+.ledger th,.ledger td{padding:10px}
+}
+@media(max-width:860px){
+.app{grid-template-columns:minmax(0,1fr)}.main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+.dock{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);z-index:22}
+.dock a{display:grid;justify-items:center;gap:3px;padding:6px;border-radius:10px;color:var(--mu);font-size:11px;font-weight:600;text-decoration:none}
+.dock a.active{background:var(--ac-soft);color:var(--ac)}
+.quick span,.quick kbd{display:none}.quick.ib{padding:0 8px}
+.top .crumb{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top{gap:8px}
+}
+@media(max-width:730px), (min-width:861px) and (max-width:1080px){
+.main{padding-inline:14px}.panel{padding:16px}.kpi .v{font-size:20px}.kpi .k{margin:0}
+.dep-stats{gap:14px 8px;grid-template-columns:1.08fr 1fr}.dep-stats>div{padding-left:10px}
+.dep-stats span{font-size:12px;gap:4px}.dep-stats .i{width:14px}
+.dep-stats b{font-size:19px}.mix{margin:16px 0 10px}.mix-labels{gap:6px 12px}
+.mix-labels span{display:flex;align-items:center;width:100%}.mix-labels b{margin-left:auto}
+.dep-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.dep-filters .search{grid-column:1/-1}.dep-filters select{width:100%}
+.dep-filters .reset{text-align:center}.dep-filters .reset:nth-child(even){grid-column:1/-1}.seg{flex:1}.seg a{flex:1;text-align:center;padding-inline:9px}
+.dep-switch{flex-direction:column;align-items:stretch}
+.ledger.tw{border:0;box-shadow:none;background:transparent;overflow:visible}
+.ledger table,.ledger tbody{display:block}.ledger thead{display:none}
+.ledger tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:11px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:10px}
+.ledger td,.ledger td:first-child{display:block;border:none;padding:0;width:auto;white-space:normal;font-size:13px;overflow-wrap:anywhere}
+.ledger tr:hover td{background:transparent}.ledger td:nth-child(even){text-align:right}
+.ledger td:nth-child(2){font-size:15px}.ledger td:nth-child(3),.ledger td:nth-child(4){border-top:1px solid var(--line);padding-top:10px;align-self:stretch}
+.credit-label{display:inline;color:var(--mu)}
+.ledger .btn{min-height:36px}.ledger td[data-col="Last credit"] small,.ledger td[data-col=Date] small{display:inline;margin-left:5px}
+.ledger td .person{gap:8px}.ledger small{overflow-wrap:anywhere}
+.dep-caption{margin-top:18px}.dep-caption span{font-size:11px}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
@@ -245,11 +331,27 @@ UI_JS = """<script>(function(){var b=document.body;
 var m=document.getElementById('menu');if(m)m.addEventListener('click',function(){b.classList.toggle('nav-open')});
 document.addEventListener('keydown',function(ev){if(ev.key==='Escape')b.classList.remove('nav-open')});
 var t=document.getElementById('theme');if(t)t.addEventListener('click',function(){var d=document.documentElement,n=d.getAttribute('data-theme')==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{localStorage.setItem('adm-theme',n)}catch(e){}});
+var finder=document.getElementById('finder'), receipt=document.getElementById('receipt');
+function find(){if(!document.querySelector('dialog[open]')){finder.showModal();finder.querySelector('input').focus()}}
+document.getElementById('find').onclick=find;
+document.addEventListener('keydown',function(ev){if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();find()}});
+document.querySelectorAll('button.receipt').forEach(function(btn){btn.onclick=function(){
+receipt.querySelector('div').replaceChildren(btn.nextElementSibling.content.cloneNode(true));receipt.showModal()}});
+receipt.addEventListener('click',async function(ev){
+var btn=ev.target.closest('button.copy-ref');if(!btn)return;
+var field=btn.parentElement.nextElementSibling;
+try{await navigator.clipboard.writeText(field.textContent);btn.textContent='Copied'}
+catch(err){window.getSelection().selectAllChildren(field);btn.textContent='Selected'}});
+document.addEventListener('click',function(ev){if(b.classList.contains('nav-open')&&!ev.target.closest('.side,#menu'))b.classList.remove('nav-open')});
 var f=document.querySelector('.flash:not(.inline)');if(f)setTimeout(function(){f.classList.add('out');setTimeout(function(){f.remove()},400)},4200);
-if(location.search.indexOf('m=')>-1&&history.replaceState){var u=new URL(location.href);u.searchParams.delete('m');u.searchParams.delete('ok');history.replaceState(null,'',u.pathname+(u.search||''))}
+if(new URLSearchParams(location.search).has('m')&&history.replaceState){var u=new URL(location.href);u.searchParams.delete('m');u.searchParams.delete('ok');history.replaceState(null,'',u.pathname+(u.search||''))}
 })();</script>"""
 
 _IC = {
+    "download": '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+    "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>',
+    "close": '<path d="m6 6 12 12M6 18 18 6"/>',
     "dash": '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
     "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     "orders": '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
@@ -302,6 +404,8 @@ def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "
             nav += f'<a class="{"on" if key == active else ""}" href="{prefix}/{key}">{ic(icon)}<span>{e(label)}</span></a>'
     fl = f'<div class="flash {"bad" if bad else "ok"}" role="status">{e(flash)}</div>' if flash else ""
     bn = e(C.BOT_NAME)
+    dock = "".join(f'<a href="{prefix}/{k}" class="{"active" if k == active else ""}">{ic(icon)}{label}</a>'
+                   for k,label,icon in NAV[:4])
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{e(title)} · {bn}</title>{THEME_JS}<style>{CSS}</style></head><body>
 <div class="app"><aside class="side"><div class="brand"><div class="logo">{initials(C.BOT_NAME)[:1]}</div><div><b>{bn}</b><small>Admin console</small></div></div>
@@ -309,8 +413,19 @@ def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "
 <div class="side-foot"><div class="av">A</div><div class="who">Administrator<small>Signed in</small></div>
 <form method="post" action="{prefix}/logout" style="margin:0"><input type="hidden" name="csrf" value="{csrf}"><button title="Log out" aria-label="Log out">{ic("logout")}</button></form></div></aside>
 <div class="stage"><header class="top"><button class="ib" id="menu" aria-label="Menu">{ic("menu")}</button><div class="crumb">{bn} <span style="opacity:.5">/</span> <b>{e(title)}</b></div><div class="sp"></div>
-<button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon")}</button></header>
-<main class="main">{fl}{body}</main></div></div>{UI_JS}</body></html>"""
+<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Quick search</span><kbd>Ctrl K</kbd></button>
+<button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon","night")}{ic("sun","day")}</button></header>
+<main class="main">{fl}{body}</main></div></div>
+<nav class="dock" aria-label="Shortcuts">{dock}</nav>
+<dialog id="finder"><form method="dialog"><button class="ib" aria-label="Close">{ic("close")}</button></form>
+<h2>Quick search</h2><form method="get" action="{prefix}/users">
+<input type="search" name="q" placeholder="Name, ID, reference or UTR" aria-label="Search term" maxlength="100" required>
+<button class="btn g" formaction="{prefix}/users">{ic("users")} Users</button>
+<button class="btn g" formaction="{prefix}/orders">{ic("orders")} Orders</button>
+<button class="btn g" name="view" value="payments" formaction="{prefix}/deposits">{ic("deposits")} Deposits</button>
+</form></dialog>
+<dialog id="receipt"><form method="dialog"><button class="ib" aria-label="Close">{ic("close")}</button></form><div></div></dialog>
+{UI_JS}</body></html>"""
 
 
 def head(title: str, sub: str = "", actions: str = "") -> str:
@@ -386,9 +501,9 @@ def trend_chart(series: list[dict]) -> str:
     pts_p = " ".join(f"{px(i):.1f},{py(v):.1f}" for i, v in enumerate(prf))
     area = f"M{px(0):.1f},{py(0):.1f} L{pts_r.replace(' ', ' L')} L{px(n-1):.1f},{py(0):.1f}Z"
     xl, dots = "", ""
-    every = 1 if n <= 8 else 2
+    every = max(1, (n + 7) // 8)
     for i, s in enumerate(series):
-        if i % every == 0 or i == n - 1:
+        if i == n - 1 or (i % every == 0 and i <= n - 1 - every / 2):
             xl += f'<text x="{px(i):.1f}" y="{H-9}" text-anchor="middle">{e(s["day"][5:])}</text>'
         bw = iw / max(1, n)
         dots += (f'<g><rect class="hit" x="{px(i)-bw/2:.1f}" y="{pt}" width="{bw:.1f}" height="{ih}"><title>{e(s["day"])}\nRevenue ₹{rev[i]:,.0f}\nProfit ₹{prf[i]:,.0f}\nOrders {s["orders"]}</title></rect>'
@@ -404,10 +519,18 @@ def kpi(label: str, value, note: str, icon: str, hero: bool = False) -> str:
             f'<div class="v">{e(value)}</div><div class="d">{note}</div></div>')
 
 
-async def r_dashboard(x):
-    st = await x.db.stats()
-    series = await x.db.series(14)
-    top = await x.db.top_products(6)
+async def optional_deposits(request):
+    """Keep the dashboard and user controls usable during report outages."""
+    try:
+        return await request
+    except (DBError, httpx.HTTPError):
+        log.warning("Could not load the admin deposit summary")
+        return None
+
+
+async def r_dashboard(x, days=14):
+    st, series, top, recent = await asyncio.gather(
+        x.db.stats(), x.db.series(days), x.db.top_products(6), optional_deposits(D.recent(x.db)))
     profit = Decimal(str(st["revenue"])) - Decimal(str(st["cost"]))
     week = sum((s["revenue"] for s in series[-7:]), Decimal(0))
     wprofit = sum((s["profit"] for s in series[-7:]), Decimal(0))
@@ -425,16 +548,20 @@ async def r_dashboard(x):
         f'<div class="stat"><div class="ic" style="color:var(--gr)">{ic("check")}</div><div class="t"><b>Orders needing review</b><span>All clear</span></div></div>')
     side = (f'<div class="panel"><div class="ph-in"><div><h2>Money in the system</h2><p>Live totals</p></div></div>'
             f'<div class="stat"><div class="ic">{ic("deposits")}</div><div class="t"><b>Wallet liabilities</b><span>{e(inr_only(st["balances"], up=False))}</span><small class="mu"> {e(usdt(st["balances"]))}</small></div></div>'
-            f'<div class="stat"><div class="ic">{ic("coins")}</div><div class="t"><b>Total deposits</b><span>{e(inr_only(st["deposits"]))}</span><small class="mu"> {e(usdt(st["deposits"]))}</small></div></div>'
+            f'<div class="stat"><div class="ic">{ic("coins")}</div><div class="t"><b>Total deposits</b><span>{e(inr_only(st["deposits"]))}</span><small class="mu"> {e(usdt(st["deposits"]))}</small></div><a class="btn g s" href="{x.p}/deposits">View</a></div>'
             f'<div class="stat"><div class="ic">{ic("users")}</div><div class="t"><b>Referral bonus per invite</b><span>{e(credit_usdt(C.INVITE_REWARD))}</span></div></div>'
             f'{review_row}</div>')
-    chart = (f'<div class="panel"><div class="ph-in"><div><h2>Sales trend</h2><p>Last 14 days (UTC), in rupees</p></div>'
+    chart = (f'<div class="panel"><div class="ph-in"><div><h2>Sales trend</h2><p>Last {days} days (UTC), in rupees</p></div>'
              f'<div class="legend"><span><i style="background:var(--ac)"></i>Revenue</span><span><i style="background:var(--gr)"></i>Profit</span></div></div>{trend_chart(series)}</div>')
     mx = max([float(t["revenue"]) for t in top] + [1.0])
     trows = [[person(t["name"], seed=t["name"]), f'{t["qty"]:,}' if isinstance(t["qty"], int) else t["qty"], rs(t["revenue"]),
               f'<div class="bar"><i style="width:{max(4, 100*float(t["revenue"])/mx):.0f}%"></i></div>'] for t in top]
     tp = table(["Product", "Units sold", "Revenue", "Relative to highest revenue"], trows, "No sales yet")
-    return (head("Dashboard", "How the store is doing right now.") + f'<div class="grid">{kp}</div><div class="split">{chart}{side}</div><h2>Top products · all time</h2>{tp}')
+    periods = "".join(f'<a class="{"selected" if n == days else ""}" href="?days={n}">{n} days</a>' for n in [7, 14, 30])
+    latest = (f'<div class="dep-caption"><h2>Latest wallet credits</h2><a href="{x.p}/deposits">View depositors {ic("arrow")}</a></div>'
+              + deposit_table(x, recent))
+    return (head("Dashboard", "Lifetime totals and recent activity.", f'<div class="seg" aria-label="Sales trend period">{periods}</div>')
+            + f'<div class="grid">{kp}</div><div class="split">{chart}{side}</div>{latest}<h2>Top products · all time</h2>{tp}')
 
 
 async def r_users(x, q="", pg=0, banned=""):
@@ -493,8 +620,13 @@ async def r_user(x, uid: int):
     name = e(u["first_name"] or u["tg_id"])
     sub = (f'<a href="{x.p}/users">‹ Users</a> · ID <code>{u["tg_id"]}</code> · {("@" + e(u["username"])) if u["username"] else "no username"}'
            f'{" · referred by <code>" + str(u["referred_by"]) + "</code>" if u.get("referred_by") else ""}')
+    credits = await optional_deposits(D.Report.load(x.db, {"uid": str(uid), "view": "payments", "status": "credited"}))
+    activity = (f'<div class="dep-caption"><h2>Deposits · {credits.count} credits</h2>'
+                f'<a class="btn g s" href="{deposit_url(x, view="payments", uid=uid)}">All transactions {ic("arrow")}</a></div>'
+                f'<div class="dep-caption"><b>{dep_amount(credits.amount)}</b><span>{e(D.TZ)}</span></div>'
+                + deposit_table(x, credits.rows[:5])) if credits is not None else deposit_table(x, None)
     return (head(f'<span class="av" style="{avatar_bg(uid)};width:44px;height:44px;font-size:16px">{initials(u["first_name"] or uid)}</span>{name} {badge}', sub, ban)
-            + cards + f'<div style="margin-top:14px">{bal}</div>{msg}{hist}<h2>Recent orders</h2>{table(["Order", "Product", "Qty", "Status", "Amount", "Date"], orows, "No orders yet")}')
+            + cards + activity + f'<div style="margin-top:14px">{bal}</div>{msg}{hist}<h2>Recent orders</h2>{table(["Order", "Product", "Qty", "Status", "Amount", "Date"], orows, "No orders yet")}')
 
 
 async def r_orders(x, status="", q="", pg=0):
@@ -512,16 +644,121 @@ async def r_orders(x, status="", q="", pg=0):
             + table(["Order", "User", "Product", "Qty", "Status", "Charged", "Cost", "Date", "Error"], rows, "No orders match") + pager(f"{x.p}/orders", pg, more, f"&status={e(status)}&q={e(q)}"))
 
 
-async def r_deposits(x, status="", pg=0):
-    rows_ = await x.db.list_deposits(PAGE + 1, pg * PAGE, status)
-    more = len(rows_) > PAGE
-    rows = [[f'<code>{e(d["payment_ref"])[:22]}</code>', f'<a href="{x.p}/users/{d["tg_id"]}">{d["tg_id"]}</a>', e(d["method"]),
-             f"₹{Decimal(str(d['inr_amount'])):,.2f}" if d.get("inr_amount") else "—", "$" + money(d["amount"]), status_pill(d["status"]),
-             '<span class="pill ok nodot">Credited</span>' if d["credited"] else '<span class="mu">—</span>', when(d["created_at"])] for d in rows_[:PAGE]]
-    opts = "".join(f'<option value="{s}"{" selected" if s==status else ""}>{s.title() if s else "All statuses"}</option>' for s in ["", "finished", "waiting", "expired", "cancelled", "failed"])
-    form = f'<form class="toolbar" method="get"><select name="status">{opts}</select><button class="btn">Apply filter</button></form>'
-    return (head("Deposits", "UPI, Razorpay and crypto payments.") + form
-            + table(["Reference", "User", "Method", "Amount (₹)", "Amount ($)", "Status", "Wallet", "Created"], rows, "No deposits yet") + pager(f"{x.p}/deposits", pg, more, f"&status={e(status)}"))
+def deposit_url(x, opts=None, **changes):
+    values = {**(opts or {}), **changes}
+    query = urlencode({k: v for k, v in values.items() if v})
+    return x.p + "/deposits" + ("?" + e(query) if query else "")
+
+
+def deposit_user(x, row):
+    uid = int(row["tg_id"])
+    handle = D.user(row).get("username")
+    detail = f"@{e(handle)} · " if handle else ("Web · " if uid < 0 else "")
+    return f'<a class="dep-user" href="{x.p}/users/{uid}">{person(D.name(row), detail+str(uid), uid)}</a>'
+
+
+def dep_amount(value):
+    amount = credit_usdt(value).split()[0]
+    whole, fraction = amount.split(".")
+    return f'<strong>{int(whole):,}.{fraction}</strong> <small>USDT</small>'
+
+
+def deposit_summary(report):
+    stats = [
+        ("Credited volume", dep_amount(report.amount), "coins"),
+        ("Depositors", f"{report.unique:,}", "users"),
+        ("Credits", f"{report.count:,}", "deposits"),
+        ("Repeat depositors", f"{report.repeat:,}", "trend"),
+    ]
+    metrics = "".join(f'<div><span>{ic(icon)}{label}</span><b>{value}</b></div>' for label,value,icon in stats)
+    colors = ["#6271ec", "#10ad91", "#ffaf4a", "#a872e7", "#45a9e6", "#ee728c"]
+    bars, labels = [], []
+    for index, (label, value) in enumerate(report.methods.most_common()):
+        if not report.amount or not value:
+            continue
+        pct = 100 * value / report.amount
+        color = colors[index % len(colors)]
+        bars.append(f'<i style="width:{pct:.4f}%;background:{color}"></i>')
+        labels.append(f'<span><i style="background:{color}"></i>{e(label)} <b>{dep_amount(value)}</b></span>')
+    mix = (f'<div class="mix">{"".join(bars)}</div><div class="mix-labels">{"".join(labels)}</div>' if labels else "")
+    return f'<section class="panel dep-summary"><div class="dep-stats">{metrics}</div>{mix}</section>'
+
+
+def payment_details(row):
+    fields = [("Payment reference", row["payment_ref"]), ("UTR / Transaction ID", row.get("utr")),
+              ("Account ID", row["tg_id"]), ("Method", D.method(row)), ("Provider status", row["status"]),
+              ("Created", row["created_at"]), ("Credited", row.get("credited_at"))]
+    details = ""
+    for label, value in fields:
+        copy = '<button type="button" class="copy-ref">Copy</button>' if value and label in ("Payment reference", "UTR / Transaction ID") else ""
+        details += f'<dt>{label}{copy}</dt><dd>{e(value) if value else "—"}</dd>'
+    return (f'<button type="button" class="btn g s receipt" aria-haspopup="dialog">Details</button>'
+            f'<template><h2>Payment details</h2><p>{dep_amount(row["amount"])} · {e(D.name(row))}</p>'
+            f'<dl>{details}</dl></template>')
+
+
+def deposit_table(x, rows, people=False, opts=None):
+    if rows is None:
+        return '<p class="mu">Deposit data is temporarily unavailable.</p>'
+    if not rows:
+        return table([], [], "No matching depositors" if people else "No matching transactions")
+    labels = (["Customer", "Total credited", "Credits", "Last method", "Last credit", ""] if people
+              else ["Customer", "Amount", "Method", "Wallet status", "Date", ""])
+    output = []
+    for item in rows:
+        row = item["latest"] if people else item
+        date = D.timestamp(row)
+        date_cell = f'{date:%d %b %Y}<small>{date:%H:%M}</small>'
+        if people:
+            link = deposit_url(x, opts, view="payments", uid=row["tg_id"], q="", status="credited", sort="")
+            cells = [deposit_user(x, row), dep_amount(item["total"]), f'{item["count"]:,}<span class="credit-label"> credit{"s" if item["count"] != 1 else ""}</span>',
+                     e(D.method(row)), date_cell, f'<a class="btn g s" href="{link}">History {ic("arrow")}</a>']
+        else:
+            value = dep_amount(row["amount"])
+            if row.get("inr_amount") is not None:
+                value += f'<small>₹{Decimal(str(row["inr_amount"])):,.2f}</small>'
+            badge = ('<span class="pill ok">Credited</span>' if row["credited"]
+                     else status_pill("pending" if row["status"] in D.PENDING else
+                                      "not credited" if row["status"] == "finished" else row["status"].replace("_", " ")))
+            cells = [deposit_user(x, row), value, e(D.method(row)), badge, date_cell, payment_details(row)]
+        output.append("<tr>" + "".join(f'<td data-col="{label}">{cell}</td>' for label,cell in zip(labels,cells)) + "</tr>")
+    return ('<div class="tw ledger"><table><thead><tr>' + "".join(f"<th>{label}</th>" for label in labels)
+            + '</tr></thead><tbody>' + "".join(output) + '</tbody></table></div>')
+
+
+async def r_deposits(x, query, pg):
+    report = await D.Report.load(x.db, query)
+    opts = report.opts
+    count = len(report.rows)
+    start = pg * PAGE
+    label = "depositors" if report.people else "transactions"
+    if count == 1:
+        label = label[:-1]
+
+    def select(key, title, choices):
+        options = "".join(f'<option value="{val}"{" selected" if opts.get(key, "") == val else ""}>{e(txt)}</option>'
+                          for val, txt in choices.items())
+        return f'<select name="{key}" aria-label="{title}">{options}</select>'
+    tabs = "".join(f'<a class="{"selected" if opts["view"] == val else ""}" href="{deposit_url(x,opts,view=val,status="",sort="")}">{title}</a>'
+                   for val,title in (("people","Depositors"),("payments","Transactions")))
+    tools = (f'<a class="btn g" href="{deposit_url(x,opts,export="csv")}">{ic("download")} Export CSV</a>' if count else "")
+    reset = f'<a class="reset" href="{deposit_url(x,view=opts["view"])}">Reset</a>' if len(opts) > 1 else ""
+    form = (f'<form class="dep-filters" method="get"><input type="hidden" name="view" value="{opts["view"]}">'
+            + (f'<input type="hidden" name="uid" value="{opts["uid"]}">' if opts.get("uid") else "")
+            + f'<div class="search">{ic("search")}<input type="search" aria-label="Search deposits" name="q" maxlength="100" '
+              f'placeholder="Name, @username, ID, ref or UTR" value="{e(opts.get("q"))}"></div>'
+            + select("period", "Period", D.PERIODS) + select("method", "Method", {"":"All methods", **D.METHODS})
+            + ("" if report.people else select("status", "Payment status", D.STATES))
+            + select("sort", "Sort by", {k:v for k,v in D.SORTS.items() if report.people or k != "count"})
+            + f'<button class="btn">Apply</button>{reset}</form>')
+    scoped = (f'<a class="btn g s" href="{deposit_url(x,opts,uid="")}">Account {opts["uid"]} ×</a>' if opts.get("uid") else "")
+    note = ("One row per customer with a credited payment." if report.people else
+            "Totals include only credited payments. Open Details for references and UTRs.")
+    return (head("Deposits", note, tools) + f'<div class="dep-switch"><div class="seg">{tabs}</div>{scoped}</div>'
+            + form + deposit_summary(report)
+            + f'<div class="dep-caption"><b>{count:,} {label}</b><span>Times in {e(D.TZ)}</span></div>'
+            + deposit_table(x, report.rows[start:start+PAGE], report.people, opts)
+            + pager(x.p+"/deposits", pg, count > start+PAGE, "&amp;"+e(urlencode(opts))))
 
 
 def inventory_table(labels, rows, empty):
@@ -1067,7 +1304,8 @@ def setup(app: web.Application, ctx):
 
     # ---- read pages
     async def h_dash(request, x, form):
-        return render(request, x, "Dashboard", await r_dashboard(x), "")
+        days = {"7": 7, "30": 30}.get(request.query.get("days"), 14)
+        return render(request, x, "Dashboard", await r_dashboard(x, days), "")
 
     async def h_users(request, x, form):
         return render(request, x, "Users", await r_users(x, request.query.get("q", ""), pgn(request), request.query.get("banned", "")), "users")
@@ -1083,7 +1321,14 @@ def setup(app: web.Application, ctx):
         return render(request, x, "Orders", await r_orders(x, request.query.get("status", ""), request.query.get("q", ""), pgn(request)), "orders")
 
     async def h_deposits(request, x, form):
-        return render(request, x, "Deposits", await r_deposits(x, request.query.get("status", ""), pgn(request)), "deposits")
+        if request.query.get("export") == "csv":
+            report = await D.Report.load(x.db, request.query)
+            label = "depositors" if report.people else "transactions"
+            await x.db.audit("web", "deposit_export", label, f"{len(report.rows)} rows")
+            return web.Response(body=report.csv(), content_type="text/csv", charset="utf-8", headers={
+                "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'attachment; filename="{label}-{datetime.now(D.TZ):%Y-%m-%d}.csv"'})
+        return render(request, x, "Deposits", await r_deposits(x, request.query, pgn(request)), "deposits")
 
     async def h_inventory(request, x, form):
         key = request.query.get("key", "")
