@@ -6,6 +6,7 @@ import json
 import re
 import uuid
 import zipfile
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from aiogram.types import InputFile
@@ -52,7 +53,8 @@ def _validate_zip(upload):
     if (not filename.lower().endswith(".zip") or len(filename) > 160
             or any(c in filename for c in "/\\") or not filename.isprintable()):
         raise ListingError("Choose a ZIP with a simple filename ending in .zip.")
-    if not 0 < upload.file.seek(0, 2) <= MAX_ZIP_BYTES:
+    size = upload.file.seek(0, 2)
+    if not 0 < size <= MAX_ZIP_BYTES:
         raise ListingError("Choose a non-empty ZIP file up to 50 MB.")
     upload.file.seek(0)
     try:
@@ -60,12 +62,13 @@ def _validate_zip(upload):
         with zipfile.ZipFile(upload.file) as archive:
             if not any(not f.is_dir() for f in archive.infolist()):
                 raise ListingError("The ZIP contains no files.")
+        return size
     except (zipfile.BadZipFile, UnicodeError, OSError, NotImplementedError) as exc:
         raise ListingError("Invalid ZIP. Check the archive and try again.") from exc
 
 
 async def upload_zip(db, bot, upload, admin_id, revision):
-    await asyncio.to_thread(_validate_zip, upload)
+    size = await asyncio.to_thread(_validate_zip, upload)
     if (await load(db))["revision"] != revision:
         raise ListingError("This listing changed. Refresh the page before uploading.")
     try:
@@ -78,10 +81,10 @@ async def upload_zip(db, bot, upload, admin_id, revision):
                            "send /start and try again.") from exc
     if not sent.document:
         raise ListingError("Telegram did not return a document. The listing was not changed.")
-    return await attach(db, sent.document, revision=revision)
+    return await attach(db, sent.document, revision=revision, size=size)
 
 
-async def attach(db, document, *, revision=None):
+async def attach(db, document, *, revision=None, size=None):
     filename = document.file_name or ""
     if not filename.lower().endswith(".zip") or not document.file_unique_id or not document.file_id:
         raise ListingError("Send a ZIP document with the caption /sourcezip.")
@@ -92,7 +95,9 @@ async def attach(db, document, *, revision=None):
             raise ListingError("The listing changed during upload. Review it and upload again.")
         # Keep every sold edition available through My Orders after replacements.
         await db.set_setting("source_file_" + edition, document.file_id)
-        item.update(filename=filename[:160], edition=edition, published=False)
+        item.update(filename=filename[:160], edition=edition, published=False,
+                    uploaded_at=datetime.now(timezone.utc).isoformat(),
+                    file_size=size or getattr(document, "file_size", None))
         return await _save(db, item)
 
 
@@ -115,7 +120,8 @@ async def configure(db, form):
         if price and (not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,4})?", price) or Decimal(price) <= 0):
             raise ListingError("Enter a positive USDT price with up to four decimal places.")
         live = action == "publish" or (action == "update" and item["published"])
-        if live and not (item["edition"] and terms and price):
+        if live and not (item["edition"] and terms and price
+                         and await db.get_setting("source_file_" + item["edition"])):
             raise ListingError("Attach a ZIP, set a price and enter the Terms of Service before publishing.")
         item.update(title=title, terms=terms, price=price, published=live)
         return await _save(db, item)

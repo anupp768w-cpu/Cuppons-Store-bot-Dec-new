@@ -1,6 +1,7 @@
 """The source ZIP uses the existing Telegram wallet without supplier stock."""
 import asyncio
 import io
+import json
 import zipfile
 import unittest
 from types import SimpleNamespace as NS
@@ -173,6 +174,7 @@ class Panel(AioHTTPTestCase):
         html = await (await self.client.get(self.path, headers=self.headers)).text()
         self.assertIn('enctype="multipart/form-data"', html)
         self.assertIn("Upload ZIP", html)
+        self.assertIn("No ZIP uploaded", html)
         content = self.archive(1200000)  # Above aiohttp's default request limit.
         sent = []
 
@@ -187,6 +189,12 @@ class Panel(AioHTTPTestCase):
         draft = await sale.load(self.db)
         self.assertFalse(draft["published"])
         self.assertEqual(draft["filename"], "Store Bot.zip")
+        self.assertEqual(draft["file_size"], len(content))
+        self.assertTrue(draft["uploaded_at"])
+        page = await (await self.client.get(self.path, headers=self.headers)).text()
+        for phrase in ("✓ ZIP uploaded", "Store Bot.zip", "1.20 MB", "Draft · File saved", "Replace ZIP"):
+            self.assertIn(phrase, page)
+        self.assertNotIn("tg-private", page)
         live = await sale.configure(self.db, fields(draft))
         order = dict(tg_id=80, status="completed", product_key=sale.PREFIX + live["edition"])
         self.assertEqual(await sale.purchased_file(self.db, order, 80), "tg-private")
@@ -223,3 +231,17 @@ class Panel(AioHTTPTestCase):
         draft = await sale.load(self.db)
         self.assertEqual(draft["title"], "Newer")
         self.assertFalse(draft["edition"])
+
+    async def test_existing_attachment_and_missing_delivery_file(self):
+        legacy = await sale.attach(self.db, document())
+        del legacy["uploaded_at"], legacy["file_size"]
+        await self.db.set_setting(sale.SETTING, json.dumps(legacy))
+        html = await (await self.client.get(self.path, headers=self.headers)).text()
+        self.assertIn("✓ ZIP uploaded", html)
+        self.assertIn("one.zip", html)
+        await self.db.set_setting("source_file_" + legacy["edition"], "")
+        html = await (await self.client.get(self.path, headers=self.headers)).text()
+        self.assertIn("ZIP unavailable", html)
+        self.assertNotIn("✓ ZIP uploaded", html)
+        with self.assertRaises(sale.ListingError):
+            await sale.configure(self.db, fields(legacy))

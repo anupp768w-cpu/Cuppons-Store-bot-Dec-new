@@ -218,6 +218,15 @@ label.mu{display:inline-flex;align-items:center}
 .auth .foot{color:#6f7b95;font-size:12.5px}
 
 .inv-jump{display:none!important}
+.zip-state{border-radius:12px;background:var(--am-bg);color:var(--am);padding:14px 16px;margin:12px 0 18px;overflow-wrap:anywhere}
+.zip-state.saved{background:var(--gr-bg);color:var(--gr)}
+.zip-state.error{background:var(--rd-bg);color:var(--rd)}
+.zip-state strong,.zip-state b{display:block;font-size:15px}
+.zip-state b{margin:6px 0 3px;color:var(--ink)}
+.zip-state small{display:block;font-size:13px;margin-top:5px;line-height:1.5}
+#zip-feedback{font-size:13px;font-weight:600;color:var(--bl);overflow-wrap:anywhere}
+#zip-feedback:empty{display:none}
+#zip-progress{width:100%;accent-color:var(--ac)}
 .inv-form h2{margin-top:0}
 .inv-form{min-width:0;scroll-margin-top:76px}
 .inv-form input,.inv-form textarea{min-width:0}
@@ -885,7 +894,29 @@ def inventory_form(x, p):
             f'<button class="btn">{"Save changes" if key else "Create draft"}</button></form>')
 
 
-def source_upload_form(x, item):
+def source_file_status(item, saved):
+    if not item["edition"]:
+        return ('<div id="zip-state" class="zip-state" role="status"><strong>No ZIP uploaded</strong>'
+                '<small>Choose a file below and press Upload ZIP.</small></div>')
+    name = e(item["filename"])
+    if not saved:
+        return ('<div id="zip-state" class="zip-state error" role="alert"><strong>ZIP unavailable</strong>'
+                f'<b>{name}</b><small>The delivery file is missing. Upload it again.</small></div>')
+    details = []
+    size = item.get("file_size")
+    if size:
+        details.append(f"{size / 1_000_000:.2f} MB" if size >= 1_000_000 else f"{max(1, round(size / 1000)):,} KB")
+    if item.get("uploaded_at"):
+        when = datetime.fromisoformat(item["uploaded_at"]).astimezone(D.TZ)
+        details.append(when.strftime("%d %b %Y, %I:%M:%S %p %Z"))
+    metadata = f'<small>{e(" · ".join(details))}</small>' if details else ""
+    visibility = ("Published · Visible to buyers." if item["published"]
+                  else "Draft · File saved. Press Publish to show it to buyers.")
+    return ('<div id="zip-state" class="zip-state saved" role="status">'
+            f'<strong>✓ ZIP uploaded</strong><b>{name}</b>{metadata}<small>{visibility}</small></div>')
+
+
+def source_upload_form(x, item, saved):
     admins = sorted(uid for uid in C.ADMIN_IDS if uid > 0)
     if not admins:
         return '<p class="d">Set a Telegram admin ID in ADMIN_IDS to enable ZIP uploads.</p>'
@@ -899,16 +930,32 @@ def source_upload_form(x, item):
                      f'<option value="">Select your admin ID</option>{options}</select></div>')
     confirm = ("if (!confirm('Replace the ZIP and unpublish this listing until you publish again?')) return false; "
                if item["published"] else "")
-    return f"""
-      <form action="{x.p}/source/upload" method="post" enctype="multipart/form-data"
-            onsubmit="{confirm}this.querySelector('button').disabled=true;this.querySelector('button').textContent='Uploading…'">
+    form = f"""
+      <form id="zip-form" action="{x.p}/source/upload" method="post" enctype="multipart/form-data"
+            onsubmit="{confirm}
+              this.querySelector('button').disabled=true;
+              this.querySelector('button').textContent='Uploading…';
+              document.getElementById('zip-progress').hidden=false;
+              document.getElementById('zip-feedback').textContent='Uploading and saving to Telegram. Keep this page open.'">
         {hidden(x.csrf, revision=item["revision"])}
         <div class="fld"><label for="source-zip">Customer ZIP · Up to 50 MB</label>
           <input id="source-zip" name="archive" type="file" accept=".zip,application/zip" required></div>
+        <p id="zip-feedback" role="status"></p>
+        <progress id="zip-progress" aria-label="Uploading ZIP" hidden></progress>
         {recipient}
         <p class="d">Remove secrets and customer data first. Uploading saves a draft and hides the listing until you publish it.</p>
-        <button class="btn" type="submit">Upload ZIP</button>
-      </form>"""
+        <button class="btn" type="submit">{"Upload replacement" if saved else "Upload ZIP"}</button>
+      </form>
+      <script>
+        document.getElementById('source-zip').addEventListener('change', function() {{
+          document.getElementById('zip-feedback').textContent = this.files.length
+            ? 'File selected. Press ' + this.form.querySelector('button').textContent + ' to save it.' : '';
+        }});
+      </script>"""
+    if saved:
+        return ('<details><summary class="btn g">Replace ZIP</summary>'
+                f'<div style="margin-top:16px">{form}</div></details>')
+    return form
 
 
 async def r_source(x):
@@ -918,15 +965,15 @@ async def r_source(x):
     action, label = ("update", "Save changes") if live else ("publish", "Publish")
     secondary = ('<button class="btn g" name="action" value="unpublish" formnovalidate>Unpublish</button>'
                  if live else '<button class="btn g" name="action" value="draft" formnovalidate>Save draft</button>')
-    file_label = e(item["filename"]) or "No ZIP attached"
+    saved = bool(item["edition"] and await x.db.get_setting("source_file_" + item["edition"]))
     hint = '<p class="d">Upload a ZIP to enable publishing.</p>' if not item["edition"] else ""
-    disabled = 'disabled style="opacity:.55"' if not item["edition"] else ""
+    disabled = 'disabled style="opacity:.55"' if not saved else ""
     return head("Source Code", "Telegram shop · Instant ZIP delivery", badge) + f"""
     <div class="two">
       <section class="panel inv-form">
         <h2>Delivery file</h2>
-        <p style="overflow-wrap:anywhere"><b>{file_label}</b></p>
-        {source_upload_form(x, item)}
+        {source_file_status(item, saved)}
+        {source_upload_form(x, item, saved)}
         <p class="d">You can also send the ZIP to the bot with <code>/sourcezip</code> in its caption.</p>
         <h2>Buyer checkout</h2>
         <p>Buy Vouchers → Source Code → Terms of Service → Agree &amp; Pay</p>
@@ -1498,7 +1545,13 @@ def setup(app: web.Application, ctx):
         return render(request, x, "Deposits", await r_deposits(x, request.query, pgn(request)), "deposits")
 
     async def h_source(request, x, form):
-        return render(request, x, "Source Code", await r_source(x), "source")
+        body = await r_source(x)
+        if "m" in request.query:
+            body += '<script>history.replaceState(null, "", location.pathname)</script>'
+        if request.query.get("ok") == "0" and request.query.get("m"):
+            body = (f'<div class="zip-state error" role="alert"><strong>Action failed</strong>'
+                    f'<small>{e(request.query["m"])}</small></div>' + body)
+        return render(request, x, "Source Code", body, "source")
 
     async def p_source_upload(request, x, form):
         recipient = form.get("admin_id", "")
