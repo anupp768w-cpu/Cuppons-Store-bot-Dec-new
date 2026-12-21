@@ -30,6 +30,7 @@ import payment_qr
 
 import config as C
 import stock
+import source_sale
 import supplier_pricing as pricing
 import invites
 from aiogram.types import InlineKeyboardButton, ChatMemberUpdated
@@ -726,13 +727,15 @@ async def cb_wallet(cb: CallbackQuery, dbuser: dict, state: FSMContext):
 
 
 # ───────────────────────── 2-3. catalog → category ─────────────────────────
-async def _products_or_error(cb: CallbackQuery, key=None):
+async def _products_or_error(cb: CallbackQuery, key=None, *, allow_empty=False):
     try:
         if stock.local(key):
             return await stock.catalog(db, key)
         return await get_products()
     except Exception:
         log.exception("products failed")
+        if allow_empty:
+            return {}
         await show(cb, S.render("store_unavailable", C.BOT_NAME), kb([sb("store_unavailable", "retry", "shop", "primary")], nav()))
         return None
 
@@ -793,12 +796,86 @@ def brand_btn(c: str, members: list):
     return btn(cat_label(c), f"sh:{cid(c)}:0", "primary", icon=bid or "none")
 
 
+@router.message(Command("sourcezip"))
+async def cmd_sourcezip(m: Message, state: FSMContext):
+    if m.chat.type != "private" or not is_admin(m.from_user.id):
+        return
+    await state.clear()
+    if not m.document:
+        return await m.answer("Attach your ZIP as a document and put /sourcezip in its caption. "
+                              "Uploading replaces the current listing with a draft.")
+    try:
+        item = await source_sale.attach(db, m.document)
+    except source_sale.ListingError as exc:
+        return await m.answer(esc(str(exc)))
+    await db.audit(str(m.from_user.id), "source_upload", item["edition"], item["filename"])
+    await m.answer(f"<b>ZIP saved as a draft</b>\n{esc(item['filename'])}\n\n"
+                   "Open Web Admin → Source Code to edit the price and terms, then publish.")
+
+
+@router.callback_query(F.data == "source")
+async def cb_source(cb: CallbackQuery, state: FSMContext):
+    await state.clear()
+    item = await source_sale.load(db)
+    if not item["published"]:
+        return await cb.answer("This offer is no longer available.", show_alert=True)
+    await cb.answer()
+    token = source_sale.confirmation(item, cb.from_user.id, C.BOT_TOKEN)
+    price = Decimal(item["price"])
+    text = (f"<b>{esc(item['title'])}</b>\n{both(price)} · ZIP download\n\n"
+            f"<b>Terms of Service</b>\n{esc(item['terms'])}\n\n"
+            "By tapping Agree &amp; Pay you accept these terms. Payment comes from your wallet.")
+    await show(cb, text, kb([btn(f"Agree & Pay · {usdt(price)}", "sourcepay:" + token, "success")],
+                            [btn("Add Funds", "dep")], nav("shop")))
+
+
+async def send_source(cb, order):
+    uid = cb.from_user.id
+    try:
+        file_id = await source_sale.purchased_file(db, order, uid)
+        await cb.bot.send_document(uid, file_id, caption=f"<b>{esc(order['product_name'])}</b>\n"
+                                   f"Order <code>{esc(order['order_id'])}</code>")
+    except Exception:
+        log.exception("Source delivery failed for %s", order["order_id"])
+        await cb.bot.send_message(uid, "Download could not be sent. Retry from My Orders or contact support "
+                                       f"with order <code>{esc(order['order_id'])}</code>.")
+
+
+@router.callback_query(F.data.startswith("sourcepay:"))
+async def cb_sourcepay(cb: CallbackQuery):
+    await cb.answer()
+    uid = cb.from_user.id
+    try:
+        order, changed = await source_sale.checkout(db, uid, cb.data.split(":", 1)[1], C.BOT_TOKEN)
+    except source_sale.ListingError as exc:
+        return await show(cb, esc(str(exc)), kb([btn("Add Funds", "dep")], nav("shop")))
+    except Exception:
+        log.exception("Source checkout unconfirmed for user %s", uid)
+        return await show(cb, "We could not confirm payment. Check My Orders before trying again.",
+                          kb([btn("My Orders", "ord:0")], nav("shop")))
+    if changed:
+        track(uid, "order_completed", product_key=order["product_key"], amount=order["charged"],
+              meta={"qty": 1, "order_id": order["order_id"]})
+    await send_source(cb, order)
+    title = "Purchase complete" if changed else "Already purchased · No new charge"
+    await show(cb, f"<b>{title}</b>\n{esc(order['product_name'])}\n"
+                   f"Paid {both(Decimal(str(order['charged'])))}\nDownload again anytime from My Orders.",
+               kb([btn("My Orders", "ord:0")], nav("shop")))
+
+
 async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int = 0):
     uid = cb.from_user.id
-    prods = await _products_or_error(cb)
+    listing = None
+    if cat == "all" and page == 0:
+        try:
+            listing = await source_sale.load(db)
+        except Exception:
+            log.warning("Source listing temporarily unavailable")
+    visible = bool(listing and listing["published"])
+    prods = await _products_or_error(cb, allow_empty=visible)
     if prods is None:
         return
-    if not prods:
+    if not prods and not visible:
         await show(cb, S.render("shop_empty", C.BOT_NAME), kb(nav()))
         return
     g = groups(prods)
@@ -820,6 +897,8 @@ async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int
     page = max(0, min(page, total - 1))
     LAST[uid] = (cat, page)
     rows = []
+    if visible:
+        rows.append([btn("Source Code", "source", "primary", icon="orders")])
     items = []
     for it in lst[page * per : (page + 1) * per]:
         if isinstance(it, tuple):
@@ -844,7 +923,7 @@ async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int
         rows.append([sb("shop", "all", "sh:all:0")])
     rows.append([sb("shop", "menu", "home")])
     view = S.label("shop", "linear" if linear else "grid")
-    count = len(lst) if name else len(prods)
+    count = len(lst) if name else len(prods) + int(visible)
     await show(cb, S.render("shop", C.BOT_NAME, title=esc(title), view=view, count=count), kb(*rows), S.photo("shop"))
 
 
@@ -1441,7 +1520,10 @@ async def cb_order(cb: CallbackQuery):
                     status=f"{E(STATUS_SLOT.get(o['status'], 'orders'))} {o['status'].title()}", when=when)
     rows = []
     if o["status"] == "completed" and o.get("items"):
-        rows.append([sb("order", "items", f"of:{o['order_id']}", "primary")])
+        if source_sale.is_source(o):
+            rows.append([btn("Download ZIP", f"of:{o['order_id']}", "primary")])
+        else:
+            rows.append([sb("order", "items", f"of:{o['order_id']}", "primary")])
     if o["status"] == "review":
         rows.append([ssupport("order", "support")])
     rows.append(nav("ord:0"))
@@ -1472,6 +1554,11 @@ async def cb_order_file(cb: CallbackQuery):
     o = await _own_order(cb, cb.data[3:])
     if not o:
         return
+    if source_sale.is_source(o):
+        if o["status"] != "completed":
+            return await cb.answer("This order is not complete.", show_alert=True)
+        await cb.answer("Sending ZIP")
+        return await send_source(cb, o)
     if not o.get("items"):
         await cb.answer("No items available.", show_alert=True)
         return

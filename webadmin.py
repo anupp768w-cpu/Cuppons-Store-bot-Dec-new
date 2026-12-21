@@ -24,6 +24,7 @@ from aiohttp import web
 import config as C
 import admin_deposits as D
 import stock
+import source_sale
 from theme import category_of, raw_category
 import supplier_pricing as pricing
 import screens as S
@@ -219,6 +220,9 @@ label.mu{display:inline-flex;align-items:center}
 .inv-form h2{margin-top:0}
 .inv-form{min-width:0;scroll-margin-top:76px}
 .inv-form input,.inv-form textarea{min-width:0}
+.inv-form .fld{display:flex;flex-direction:column;gap:7px;margin-bottom:16px}
+.inv-form .fld label{font-size:13px;font-weight:600;color:var(--mu)}
+.inv-form .fld textarea{resize:vertical;line-height:1.5}
 .inv-name{overflow-wrap:anywhere;min-width:0}
 @media(max-width:1020px){
 .inv-jump{display:inline-flex!important}
@@ -410,7 +414,7 @@ def ic(name: str, cls: str = "") -> str:
 
 
 NAV = [("", "Dashboard", "dash"), ("users", "Users", "users"), ("orders", "Orders", "orders"), ("deposits", "Deposits", "deposits"),
-       ("|", "Store", ""), ("inventory", "My products", "pricing"), ("pricing", "Pricing", "pricing"), ("promos", "Promo codes", "promos"),
+       ("|", "Store", ""), ("inventory", "My products", "pricing"), ("source", "Source Code", "orders"), ("pricing", "Pricing", "pricing"), ("promos", "Promo codes", "promos"),
        ("|", "Bot", ""), ("screens", "Customize screens", "screens"), ("settings", "Settings", "settings"), ("broadcast", "Broadcast", "broadcast"), ("audit", "Audit log", "audit")]
 
 
@@ -878,6 +882,47 @@ def inventory_form(x, p):
             f'<textarea name="description" rows="4" maxlength="400" style="width:100%;margin-top:6px">{e(p["description"])}</textarea></label>'
             '<p class="d">Your selling price applies to your stock. Match the full API name to share one listing. Cost is private.</p>'
             f'<button class="btn">{"Save changes" if key else "Create draft"}</button></form>')
+
+
+async def r_source(x):
+    item = await source_sale.load(x.db)
+    live = item["published"]
+    badge = '<span class="pill ok">Published</span>' if live else '<span class="pill">Draft</span>'
+    action, label = ("update", "Save changes") if live else ("publish", "Publish")
+    secondary = ('<button class="btn g" name="action" value="unpublish" formnovalidate>Unpublish</button>'
+                 if live else '<button class="btn g" name="action" value="draft" formnovalidate>Save draft</button>')
+    file_label = e(item["filename"]) or "No ZIP attached"
+    hint = ('<p class="d">Send a ZIP to the bot with the caption <code>/sourcezip</code> '
+            'and refresh this page to enable publishing.</p>' if not item["edition"] else "")
+    disabled = 'disabled style="opacity:.55"' if not item["edition"] else ""
+    return head("Source Code", "Telegram shop · Instant ZIP delivery", badge) + f"""
+    <div class="two">
+      <form class="panel inv-form" method="post" action="{x.p}/source">
+        {hidden(x.csrf, revision=item['revision'])}
+        <h2>Product details</h2>
+        <div class="fld"><label for="src-title">Product name</label>
+        <input id="src-title" name="title" maxlength="80" value="{e(item['title'])}" required></div>
+        <div class="fld"><label for="src-price">Selling price (USDT)</label>
+        <input id="src-price" type="number" inputmode="decimal" name="price" min="0.0001" max="99999999.9999"
+               step="0.0001" value="{e(item['price'])}" placeholder="0.00" required></div>
+        <div class="fld"><label for="src-terms">Terms of Service</label>
+        <textarea id="src-terms" name="terms" rows="9" maxlength="1600" required
+          placeholder="Describe permitted use, redistribution, support and refunds.">{e(item['terms'])}</textarea></div>
+        {hint}
+        <div class="row"><button class="btn" name="action" value="{action}" {disabled}>{label}</button>{secondary}</div>
+      </form>
+      <section class="panel inv-form">
+        <h2>Delivery file</h2>
+        <p style="overflow-wrap:anywhere"><b>{file_label}</b></p>
+        <p>In your private chat with the bot, send your customer ZIP as a document with the caption
+        <code>/sourcezip</code>. Use a Telegram admin account. Refresh this page after uploading.</p>
+        <p class="d">Remove private keys and customer data before uploading. A new upload puts the listing back in draft.</p>
+        <h2>Buyer checkout</h2>
+        <p>Buy Vouchers → Source Code → Terms of Service → Agree &amp; Pay</p>
+        <p class="d">Customers pay from their wallet and receive the ZIP in Telegram. Unpublishing hides the category.
+        Existing customers keep their original download in My Orders.</p>
+      </section>
+    </div>"""
 
 
 async def r_inventory(x, key, supplier=""):
@@ -1408,6 +1453,18 @@ def setup(app: web.Application, ctx):
                 "Content-Disposition": f'attachment; filename="{label}-{datetime.now(D.TZ):%Y-%m-%d}.csv"'})
         return render(request, x, "Deposits", await r_deposits(x, request.query, pgn(request)), "deposits")
 
+    async def h_source(request, x, form):
+        return render(request, x, "Source Code", await r_source(x), "source")
+
+    async def p_source(request, x, form):
+        try:
+            item = await source_sale.configure(x.db, form)
+        except source_sale.ListingError as exc:
+            flash_redirect("/source", str(exc), False)
+        await x.db.audit("web", "source_" + form["action"], item["edition"], item["price"])
+        flash_redirect("/source", "Published in the Telegram shop." if item["published"]
+                       else "Saved as a draft. The category is hidden.")
+
     async def h_inventory(request, x, form):
         key = request.query.get("key", "")
         try:
@@ -1597,10 +1654,10 @@ def setup(app: web.Application, ctx):
     R.add_post(P + "/login", login_post)
     R.add_post(P + "/logout", authed(logout))
     for path, fn in [("", h_dash), ("/", h_dash), ("/users", h_users), ("/users/{uid}", h_user), ("/orders", h_orders), ("/deposits", h_deposits),
-                     ("/inventory", h_inventory), ("/pricing", h_pricing), ("/settings", h_settings), ("/screens", h_screens), ("/screens/{sid}", h_screens), ("/promos", h_promos),
+                     ("/source", h_source), ("/inventory", h_inventory), ("/pricing", h_pricing), ("/settings", h_settings), ("/screens", h_screens), ("/screens/{sid}", h_screens), ("/promos", h_promos),
                      ("/broadcast", h_broadcast), ("/audit", h_audit)]:
         R.add_get(P + path, authed(fn))
-    for path, fn in [("/users/{uid}/balance", p_balance), ("/users/{uid}/ban", p_ban), ("/inventory", p_inventory), ("/pricing/rate", p_rate), ("/pricing/markup", p_markup),
+    for path, fn in [("/users/{uid}/balance", p_balance), ("/users/{uid}/ban", p_ban), ("/source", p_source), ("/inventory", p_inventory), ("/pricing/rate", p_rate), ("/pricing/markup", p_markup),
                      ("/pricing/product", p_prod), ("/pricing/product/del", p_prod_del), ("/settings", p_settings), ("/screens/{sid}", p_screen),
                      ("/screens/{sid}/reset", p_screen_reset), ("/promos/new", p_promo_new), ("/promos/{code}/toggle", p_promo_toggle),
                      ("/promos/{code}/delete", p_promo_del), ("/broadcast", p_broadcast)]:
