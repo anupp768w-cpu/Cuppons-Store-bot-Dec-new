@@ -663,6 +663,11 @@ async def cmd_start(m: Message, command: CommandObject, dbuser: dict, state: FSM
             dbuser["source"] = src
     track(m.from_user.id, "start", source=src or dbuser.get("source"),
           meta={"arg": arg[:40]} if arg else None)
+    if arg == "source":
+        item = await source_sale.load(db)
+        if item["published"]:
+            return await show(m, *source_view(item, m.from_user.id))
+        return await m.answer("This offer is no longer available.", reply_markup=kb(nav("shop")))
     if arg.startswith("p_") and re.fullmatch(r"[0-9a-f]{8}", arg[2:]):  # "Buy Now" button from the group feed -> open that product
         with suppress(Exception):
             p = find_by_hash(await get_products(), arg[2:])
@@ -813,6 +818,36 @@ async def cmd_sourcezip(m: Message, state: FSMContext):
                    "Open Web Admin → Source Code to edit the price and terms, then publish.")
 
 
+def source_icon(item):
+    # Prefer the chosen animated icon and use another premium slot on older themes.
+    chosen = item.get("icon", "diamond")
+    if CE["on"]:
+        return next((slot for slot in (chosen, "diamond", "rocket", "star", "fire", "shop")
+                     if T.emoji_id(slot)), chosen)
+    return chosen
+
+
+def source_terms(text):
+    # Only expand known emoji. Keep all other administrator text escaped.
+    bullets = {"✦": "star", "📜": "lock", "📦": "gift", "✨": "star", "⭐": "star",
+               "🚀": "rocket", "💎": "diamond", "✅": "success", "⚡": "bolt", "🔥": "fire"}
+    def render(match):
+        slot = match[1] or bullets.get(match[2])
+        return E(slot) if slot in T.SLOTS else match[0]
+    return re.sub(r"\{e_([a-z]+)\}|^([✦📜📦✨⭐🚀💎✅⚡🔥])\ufe0f?", render, esc(text), flags=re.M)
+
+
+def source_view(item, uid):
+    token = source_sale.confirmation(item, uid, C.BOT_TOKEN)
+    price = Decimal(item["price"])
+    text = (f"{E(source_icon(item))} <b>{esc(item['title'])}</b>\n"
+            f"{E('tag')} <b>{both(price)}</b>\n{E('bolt')} Instant ZIP delivery\n\n"
+            f"{E('lock')} <b>Terms of Service</b>\n{source_terms(item['terms'])}\n\n"
+            "By tapping Agree &amp; Pay you accept these terms. Payment comes from your wallet.")
+    return text, kb([btn(f"Agree & Pay · {usdt(price)}", "sourcepay:" + token, "success", icon="pay")],
+                    [btn("Add Funds", "dep", icon="wallet")], nav("shop"))
+
+
 @router.callback_query(F.data == "source")
 async def cb_source(cb: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -820,13 +855,51 @@ async def cb_source(cb: CallbackQuery, state: FSMContext):
     if not item["published"]:
         return await cb.answer("This offer is no longer available.", show_alert=True)
     await cb.answer()
-    token = source_sale.confirmation(item, cb.from_user.id, C.BOT_TOKEN)
-    price = Decimal(item["price"])
-    text = (f"<b>{esc(item['title'])}</b>\n{both(price)} · ZIP download\n\n"
-            f"<b>Terms of Service</b>\n{esc(item['terms'])}\n\n"
-            "By tapping Agree &amp; Pay you accept these terms. Payment comes from your wallet.")
-    await show(cb, text, kb([btn(f"Agree & Pay · {usdt(price)}", "sourcepay:" + token, "success")],
-                            [btn("Add Funds", "dep")], nav("shop")))
+    await show(cb, *source_view(item, cb.from_user.id))
+
+
+async def announce_source(bot, item):
+    """Run only on a new publication or an explicit first announcement."""
+    sent, group, failed = 0, "off", 0
+    try:
+        if not await source_sale.notice_active(db, item):
+            return
+        icon = source_icon(item)
+        text = (f"{E('rocket')} <b>New in store</b>\n\n"
+                f"{E(icon)} <b>{esc(item['title'])}</b>\n"
+                f"{E('tag')} {both(Decimal(item['price']))}\n"
+                f"{E('bolt')} Instant ZIP delivery after payment.")
+        try:
+            group = await feed.source_post(text, icon)
+        except Exception:
+            group = "failed"
+            log.exception("Source announcement could not be queued for the group")
+        if not C.ALERT_NEW:
+            return
+        markup = kb([btn("View product", "source", "success", icon=icon)], [stop_btn("alert_new")])
+        for i, uid in enumerate(await db.all_user_ids(alerts_only=True)):
+            if i % 20 == 0 and (not C.ALERT_NEW or not await source_sale.notice_active(db, item)):
+                break
+            try:
+                try:
+                    await bot.send_message(uid, text, reply_markup=markup)
+                except TelegramRetryAfter as ex:
+                    await asyncio.sleep(ex.retry_after + 1)
+                    if not await source_sale.notice_active(db, item):
+                        break
+                    await bot.send_message(uid, text, reply_markup=markup)
+                sent += 1
+            except TelegramForbiddenError:
+                failed += 1
+            except Exception:
+                failed += 1
+                log.exception("Source alert failed for user %s", uid)
+            await asyncio.sleep(0.05)
+    except Exception:
+        failed += 1
+        log.exception("Source announcement interrupted")
+    finally:
+        await source_sale.finish_notice(db, item, sent, group, failed)
 
 
 async def send_source(cb, order):
@@ -866,7 +939,7 @@ async def cb_sourcepay(cb: CallbackQuery):
 async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int = 0):
     uid = cb.from_user.id
     listing = None
-    if cat == "all" and page == 0:
+    if cat == "all":
         try:
             listing = await source_sale.load(db)
         except Exception:
@@ -897,8 +970,6 @@ async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int
     page = max(0, min(page, total - 1))
     LAST[uid] = (cat, page)
     rows = []
-    if visible:
-        rows.append([btn("Source Code", "source", "primary", icon="orders")])
     items = []
     for it in lst[page * per : (page + 1) * per]:
         if isinstance(it, tuple):
@@ -906,6 +977,8 @@ async def shop_screen(cb: CallbackQuery, user: dict, cat: str = "all", page: int
         else:
             items.append(shop_item_btn(it, linear))
     rows += [[b] for b in items] if linear else [items[i : i + 2] for i in range(0, len(items), 2)]
+    if visible and page == total - 1:
+        rows.append([btn(listing["title"], "source", "primary", icon=source_icon(listing))])
     if total > 1:
         pr = []
         if page > 0:
@@ -6400,7 +6473,7 @@ def main():
         RA.setup(app, db=db, supplier=api, get_products=get_products, markup=markup, qty_limit=qty_limit, item_text=_item_text,
                  notify_admins=notify_admins, is_admin=is_admin, bot=bot, feed_purchase=feed.purchase)
     if C.ADMIN_WEB_PASSWORD:
-        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, get_products=get_products, MARKUPS=MARKUPS, markup=markup, set_runtime=set_runtime, E=E, group_targets=admin_group_targets))
+        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, get_products=get_products, MARKUPS=MARKUPS, markup=markup, set_runtime=set_runtime, E=E, group_targets=admin_group_targets, announce_source=announce_source))
     else:
         log.info("Web admin disabled (set ADMIN_WEB_PASSWORD to enable)")
     if upi_enabled():

@@ -14,11 +14,12 @@ from aiogram.types import InputFile
 from db import DBError
 
 MAX_ZIP_BYTES = 50_000_000
+ICONS = {"diamond": "💎 Diamond", "rocket": "🚀 Rocket", "star": "⭐ Star", "fire": "🔥 Fire", "bolt": "⚡ Lightning"}
 SETTING = "telegram_source_v1"
 PREFIX = "zip_"
 _edit = asyncio.Lock()
 DEFAULT = dict(title="Premium Store Bot", price="", terms="", published=False,
-               filename="", edition="", revision="new")
+               filename="", edition="", revision="new", icon="diamond", announcement=None)
 
 
 class ListingError(ValueError):
@@ -95,23 +96,37 @@ async def attach(db, document, *, revision=None, size=None):
             raise ListingError("The listing changed during upload. Review it and upload again.")
         # Keep every sold edition available through My Orders after replacements.
         await db.set_setting("source_file_" + edition, document.file_id)
-        item.update(filename=filename[:160], edition=edition, published=False,
+        item.update(filename=filename[:160], edition=edition, published=False, announcement=None,
                     uploaded_at=datetime.now(timezone.utc).isoformat(),
                     file_size=size or getattr(document, "file_size", None))
         return await _save(db, item)
 
 
-async def configure(db, form):
+async def configure(db, form, *, notify=False):
     async with _edit:
         item = await load(db)
         if form.get("revision") != item["revision"]:
             raise ListingError("The listing changed. Review the latest version and try again.")
         action = form.get("action")
         if action == "unpublish":
-            item["published"] = False
+            item.update(published=False, announcement=None)
             return await _save(db, item)
+        if action == "announce":
+            if not item["published"] or not notify:
+                raise ListingError("Notifications are unavailable for this listing.")
+            if item["announcement"]:
+                raise ListingError("This release has already been announced.")
+            if not await db.get_setting("source_file_" + item["edition"]):
+                raise ListingError("The delivery ZIP is missing.")
+            # Announcing a live offer does not invalidate existing payment buttons.
+            item["announcement"] = _new_notice()
+            await db.set_setting(SETTING, json.dumps(item, ensure_ascii=False))
+            return item
         if action not in ("publish", "draft", "update"):
             raise ListingError("Unknown action.")
+        icon = form.get("icon", item["icon"])
+        if icon not in ICONS:
+            raise ListingError("Choose an available product icon.")
         title = form.get("title", "").strip()
         price = form.get("price", "").strip()
         terms = form.get("terms", "").replace("\r\n", "\n").strip()
@@ -123,8 +138,34 @@ async def configure(db, form):
         if live and not (item["edition"] and terms and price
                          and await db.get_setting("source_file_" + item["edition"])):
             raise ListingError("Attach a ZIP, set a price and enter the Terms of Service before publishing.")
-        item.update(title=title, terms=terms, price=price, published=live)
+        if not live:
+            item["announcement"] = None
+        elif not item["published"] and notify:
+            item["announcement"] = _new_notice()
+        elif action == "publish" and item["published"] and notify:
+            raise ListingError("Already published. Use Save changes to edit the listing.")
+        item.update(title=title, terms=terms, price=price, published=live, icon=icon)
         return await _save(db, item)
+
+
+def _new_notice():
+    return dict(id=uuid.uuid4().hex, running=True)
+
+
+async def notice_active(db, item):
+    current = await load(db)
+    return (current["published"] and current["revision"] == item["revision"]
+            and current["announcement"] == item["announcement"])
+
+
+async def finish_notice(db, item, sent, group, failed):
+    async with _edit:
+        current = await load(db)
+        notice = current.get("announcement")
+        if notice and notice["id"] == item["announcement"]["id"]:
+            # Keep the current revision, edits and checkout confirmations intact.
+            notice.update(running=False, sent=sent, group=group, failed=failed)
+            await db.set_setting(SETTING, json.dumps(current, ensure_ascii=False))
 
 
 def confirmation(item, uid, secret):

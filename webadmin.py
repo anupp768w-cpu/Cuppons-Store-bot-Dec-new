@@ -26,6 +26,7 @@ import config as C
 import admin_deposits as D
 import stock
 import source_sale
+import feed
 from theme import category_of, raw_category
 import supplier_pricing as pricing
 import screens as S
@@ -958,6 +959,38 @@ def source_upload_form(x, item, saved):
     return form
 
 
+def source_audience():
+    targets = []
+    if C.ALERT_NEW:
+        targets.append("users with alerts enabled")
+    if feed.source_enabled():
+        targets.append("the group feed")
+    return " and ".join(targets)
+
+
+def source_notifications(x, item, saved):
+    notice = item["announcement"]
+    audience = source_audience()
+    if notice:
+        if notice["running"]:
+            return '<p class="d">Sending alerts. Refresh this page to see the results.</p>'
+        return (f'<p class="d">Messages sent to {int(notice["sent"]):,} users · '
+                f'Group post {e(notice["group"])} · {int(notice["failed"]):,} errors</p>')
+    if not audience:
+        return '<p class="d">Alerts are disabled. Check New product alerts and group stock settings.</p>'
+    if not item["published"]:
+        return f'<p class="d">Publishing automatically notifies {audience}. Saving a draft sends nothing.</p>'
+    if not saved:
+        return ""
+    return f"""
+        <form method="post" action="{x.p}/source"
+              onsubmit="return confirm('Announce this published product to {audience}?')">
+          {hidden(x.csrf, revision=item['revision'], action="announce")}
+          <p class="d">Announce the saved listing once to {audience}. Save any edits first.</p>
+          <button class="btn g">Notify users</button>
+        </form>"""
+
+
 async def r_source(x):
     item = await source_sale.load(x.db)
     live = item["published"]
@@ -968,6 +1001,8 @@ async def r_source(x):
     saved = bool(item["edition"] and await x.db.get_setting("source_file_" + item["edition"]))
     hint = '<p class="d">Upload a ZIP to enable publishing.</p>' if not item["edition"] else ""
     disabled = 'disabled style="opacity:.55"' if not saved else ""
+    icons = "".join(f'<option value="{key}"{" selected" if key == item["icon"] else ""}>{label}</option>'
+                    for key, label in source_sale.ICONS.items())
     return head("Source Code", "Telegram shop · Instant ZIP delivery", badge) + f"""
     <div class="two">
       <section class="panel inv-form">
@@ -975,8 +1010,10 @@ async def r_source(x):
         {source_file_status(item, saved)}
         {source_upload_form(x, item, saved)}
         <p class="d">You can also send the ZIP to the bot with <code>/sourcezip</code> in its caption.</p>
+        <h2>Release alerts</h2>
+        {source_notifications(x, item, saved)}
         <h2>Buyer checkout</h2>
-        <p>Buy Vouchers → Source Code → Terms of Service → Agree &amp; Pay</p>
+        <p>Buy Vouchers → {e(item["title"])} → Terms of Service → Agree &amp; Pay</p>
         <p class="d">Existing buyers keep their original ZIP in My Orders after you replace or unpublish it.</p>
       </section>
       <form class="panel inv-form" method="post" action="{x.p}/source">
@@ -984,12 +1021,16 @@ async def r_source(x):
         <h2>Product details</h2>
         <div class="fld"><label for="src-title">Product name</label>
         <input id="src-title" name="title" maxlength="80" value="{e(item['title'])}" required></div>
+        <div class="fld"><label for="src-icon">Product icon</label>
+        <select id="src-icon" name="icon">{icons}</select></div>
         <div class="fld"><label for="src-price">Selling price (USDT)</label>
         <input id="src-price" type="number" inputmode="decimal" name="price" min="0.0001" max="99999999.9999"
                step="0.0001" value="{e(item['price'])}" placeholder="0.00" required></div>
         <div class="fld"><label for="src-terms">Terms of Service</label>
         <textarea id="src-terms" name="terms" rows="9" maxlength="1600" required
           placeholder="Describe permitted use, redistribution, support and refunds.">{e(item['terms'])}</textarea></div>
+        <p class="d">Use theme emojis in the description with <code>{{e_rocket}}</code>,
+        <code>{{e_star}}</code> or <code>{{e_diamond}}</code>. Start a line with ✦ for a star.</p>
         {hint}
         <div class="row"><button class="btn" name="action" value="{action}" {disabled}>{label}</button>{secondary}</div>
       </form>
@@ -1567,13 +1608,21 @@ def setup(app: web.Application, ctx):
         flash_redirect("/source", "ZIP uploaded as a draft. Review the price and terms before publishing.")
 
     async def p_source(request, x, form):
+        announce = getattr(ctx, "announce_source", None)
+        notify = bool(announce and form.get("action") in ("publish", "announce") and source_audience())
         try:
-            item = await source_sale.configure(x.db, form)
+            item = await source_sale.configure(x.db, form, notify=notify)
         except source_sale.ListingError as exc:
             flash_redirect("/source", str(exc), False)
+        if notify:
+            task = asyncio.create_task(announce(x.bot, item))
+            ctx.bg.add(task)
+            task.add_done_callback(ctx.bg.discard)
         await x.db.audit("web", "source_" + form["action"], item["edition"], item["price"])
-        flash_redirect("/source", "Published in the Telegram shop." if item["published"]
-                       else "Saved as a draft. The category is hidden.")
+        message = "Published in the Telegram shop." if item["published"] else "Saved as a draft. The category is hidden."
+        if notify:
+            message += " Release alerts queued."
+        flash_redirect("/source", message)
 
     async def h_inventory(request, x, form):
         key = request.query.get("key", "")

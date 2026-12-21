@@ -122,13 +122,78 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
             self.assertFalse((await sale.load(self.db))["published"])
 
 
+    async def test_last_row_has_title_and_custom_icon_in_both_views(self):
+        products = {str(i): dict(key=str(i), name="Plan " + str(i), price=1, stock=1, max=1) for i in range(3)}
+        with patch.object(main, "get_products", AsyncMock(return_value=products)), \
+             patch.object(main, "groups", return_value={}), patch.object(main, "ALL_GRID", 2), \
+             patch.object(main, "ALL_LIST", 2), patch.dict(main.VIEW, {}), \
+             patch.dict(main.T.EMO, {"diamond": "123456789", "rocket": "987654321", "star": "7654321"}), \
+             patch.dict(main.CE, {"on": True}):
+            for mode in ("grid", "linear"):
+                main.VIEW[self.uid] = mode
+                await main.shop_screen(self.cb, {}, page=0)
+                self.assertFalse(any(b.callback_data == "source" for row in
+                                     self.show.await_args.args[2].inline_keyboard for b in row))
+                await main.shop_screen(self.cb, {}, page=1)
+                rows = self.show.await_args.args[2].inline_keyboard
+                self.assertNotEqual(rows[0][0].callback_data, "source")
+                self.assertEqual(rows[1][0].text, "Store Bot")
+                self.assertEqual(rows[1][0].callback_data, "source")
+                self.assertEqual(rows[1][0].icon_custom_emoji_id, "123456789")
+            item = await sale.configure(self.db, fields(self.item, action="update", icon="rocket",
+                                        terms="✦ Example & <one>\n{e_star} Support"))
+            text, buttons = main.source_view(item, self.uid)
+            self.assertIn('<tg-emoji emoji-id="987654321">', text)
+            self.assertEqual(text.count('<tg-emoji emoji-id="7654321">'), 2)
+            self.assertIn("&amp; &lt;one&gt;", text)
+            self.assertTrue(buttons.inline_keyboard[0][0].callback_data.startswith("sourcepay:"))
+
+    async def test_announce_existing_release_once_with_group_deep_link(self):
+        queued = asyncio.Queue()
+        bot = AsyncMock()
+        self.db.all_user_ids.return_value = [14, 15]
+        with patch.object(main.C, "ALERT_NEW", True), patch.object(main.feed, "_q", queued), \
+             patch.dict(main.feed.CFG, {"chat": -10012345, "stock_add": True}), \
+             patch.dict(main.feed._me, {"u": "DemoBot"}):
+            item = await sale.configure(self.db, fields(self.item, action="announce"), notify=True)
+            await main.announce_source(bot, item)
+            self.db.all_user_ids.assert_awaited_once_with(alerts_only=True)
+            self.assertEqual([c.args[0] for c in bot.send_message.await_args_list], [14, 15])
+            buttons = bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
+            self.assertEqual([r[0].callback_data for r in buttons], ["source", "alerts_off"])
+            text, markup = queued.get_nowait()
+            self.assertIn("Store Bot", text)
+            self.assertEqual(markup.inline_keyboard[0][0].url, "https://t.me/DemoBot?start=source")
+            saved = await sale.load(self.db)
+            self.assertEqual(saved["announcement"]["sent"], 2)
+            self.assertEqual(saved["announcement"]["group"], "queued")
+            self.assertEqual(saved["revision"], self.item["revision"])
+            with self.assertRaises(sale.ListingError):
+                await sale.configure(self.db, fields(saved, action="announce"), notify=True)
+            m = NS(from_user=NS(id=self.uid))
+            with patch.object(main, "track"):
+                await main.cmd_start(m, NS(args="source"), {}, AsyncMock())
+            self.assertIn("Terms of Service", self.show.await_args.args[1])
+
+    async def test_no_alerts_for_withdrawn_release(self):
+        bot = AsyncMock()
+        item = await sale.configure(self.db, fields(self.item, action="announce"), notify=True)
+        await sale.configure(self.db, fields(item, action="unpublish"))
+        with patch.object(main.feed, "source_post", AsyncMock()) as post:
+            await main.announce_source(bot, item)
+            post.assert_not_awaited()
+        bot.send_message.assert_not_awaited()
+        self.db.all_user_ids.assert_not_awaited()
+
+
 class Panel(AioHTTPTestCase):
     async def get_application(self):
         self.db = database()
         app = web.Application()
         self.enterContext(patch.object(main.C, "ADMIN_IDS", {42}))
         self.bot = AsyncMock()
-        webadmin.setup(app, NS(db=self.db, bot=self.bot, get_products=AsyncMock(), MARKUPS={},
+        self.announce = AsyncMock()
+        webadmin.setup(app, NS(db=self.db, bot=self.bot, get_products=AsyncMock(), MARKUPS={}, announce_source=self.announce,
                                markup=None, set_runtime=None, E=None))
         self.path = main.C.ADMIN_WEB_PATH + "/source"
         token = webadmin.make_token()
@@ -245,3 +310,20 @@ class Panel(AioHTTPTestCase):
         self.assertNotIn("✓ ZIP uploaded", html)
         with self.assertRaises(sale.ListingError):
             await sale.configure(self.db, fields(legacy))
+
+    async def test_alert_only_on_first_publication_and_not_edits(self):
+        with patch.object(main.C, "ALERT_NEW", True):
+            item = await sale.attach(self.db, document())
+            for action in ("draft", "publish", "update", "unpublish"):
+                response = await self.client.post(self.path, headers=self.headers,
+                            data=fields(item, action=action, csrf=self.csrf, title="Premium Bot", icon="fire"))
+                html = await response.text()
+                self.assertEqual(response.status, 200)
+                self.assertIn("Buy Vouchers → Premium Bot", html)
+                item = await sale.load(self.db)
+                self.assertEqual(item["icon"], "fire")
+                if action == "draft":
+                    self.announce.assert_not_awaited()
+                else:
+                    self.announce.assert_awaited_once()
+            self.assertFalse(item["published"])

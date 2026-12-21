@@ -138,8 +138,22 @@ def post(text: str, markup=None):
         return
     try:
         _q.put_nowait((text, markup))
+        return True
     except asyncio.QueueFull:
         log.warning("feed queue full, dropping a post")
+
+
+def source_enabled():
+    return _on("stock_add")
+
+
+async def source_post(text, icon):
+    if not source_enabled():
+        return "off"
+    username = _me["u"] or (await _bot().me()).username
+    link = f"https://t.me/{username}?start=source"
+    markup = kb([btn("View product", url=link, style="success", icon=icon)])
+    return "queued" if post(text, markup) else "failed"
 
 
 async def buy_button(p: dict):
