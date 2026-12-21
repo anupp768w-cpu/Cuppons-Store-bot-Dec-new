@@ -4834,7 +4834,7 @@ def fj_markup(missing: list[dict]):
 
 
 def invites_ready():
-    return C.BASE_URL.startswith("https://") and bool(join_chat() or FJ_EXTRA)
+    return C.telegram_base_url().startswith("https://") and bool(join_chat() or FJ_EXTRA)
 
 
 def required_chats():
@@ -4951,7 +4951,7 @@ async def invite_gate(event, u, row):
         await bot.send_message(u.id, "Invite verification is temporarily unavailable. Try /start later.")
         return
     if not row.get("captcha_ok"):
-        launch = InlineKeyboardButton(text="Open security check", web_app=WebAppInfo(url=C.BASE_URL+"/invite/verify"))
+        launch = InlineKeyboardButton(text="Open security check", web_app=WebAppInfo(url=C.telegram_base_url()+"/invite/verify"))
         await bot.send_message(u.id,
             f"<b>{esc(C.BOT_NAME)}   ·   Welcome</b>\n\n"
             "<b>01 / 02   ·   Security check</b>\n"
@@ -6178,6 +6178,17 @@ async def check_store_schema():
     raise RuntimeError("Missing wallet functions. Apply schema.sql before starting the bot.")
 
 
+async def register_telegram_webhook(bot, dp, path, secret):
+    base = C.telegram_base_url()
+    await bot.set_webhook(
+        base + path,
+        secret_token=secret,
+        allowed_updates=dp.resolve_used_update_types(),
+        drop_pending_updates=False,
+    )
+    log.info("Telegram webhook registered on %s", base)
+
+
 def main():
     global cryptopay
     bot = Bot(C.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -6228,13 +6239,7 @@ def main():
 
     async def on_startup(bot: Bot):
         await check_store_schema()
-        await bot.set_webhook(
-            C.BASE_URL + path,
-            secret_token=secret,
-            allowed_updates=dp.resolve_used_update_types(),
-            drop_pending_updates=False,
-        )
-        log.info("Webhook set → %s", C.BASE_URL + path)
+        await register_telegram_webhook(bot, dp, path, secret)
         await load_markups()
         await first_start_setup(bot)
         await feed.start(bot, db, get_products, is_admin, notify_admins)

@@ -113,7 +113,7 @@ class InviteTests(AioHTTPTestCase):
             await main.referral_admin(cb,AsyncMock())
             save.assert_not_awaited()
 
-    @patch.object(main.C,"BASE_URL","https://example.invalid")
+    @patch.multiple(main.C, BASE_URL="https://old.example", RENDER_URL="https://example.onrender.com")
     async def test_first_visit(self):
         bot = AsyncMock()
         user = SimpleNamespace(id=789,first_name="Alex",username="alex",is_bot=False)
@@ -126,7 +126,7 @@ class InviteTests(AioHTTPTestCase):
             await main.UserMW()._run(AsyncMock(),message,{"event_from_user":user})
             check.assert_not_awaited()
             button = bot.send_message.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
-            self.assertEqual(button.web_app.url,"https://example.invalid/invite/verify")
+            self.assertEqual(button.web_app.url,"https://example.onrender.com/invite/verify")
             self.assertEqual(self.db._req.call_args.kwargs["body"]["invite_owner"],123)
 
     async def test_short_link_and_program(self):
@@ -268,7 +268,7 @@ class InviteTests(AioHTTPTestCase):
                     text, keys = show.call_args.args[1:3]
                     self.assertIn("0.1259 USDT", text)
                     self.assertIn("0.50 USDT", text)
-                    self.assertIn("CC Payment", text)
+                    self.assertIn("CryptoBot" if lang == "en" else "CC Payment", text)
                     self.assertNotIn("7.01", text)
                     self.assertNotIn("Automatic bonus", text)
                     self.assertNotIn("%", text)
@@ -383,3 +383,23 @@ class ReferralEmojiTests(IsolatedAsyncioTestCase):
         self.db.set_setting.assert_not_awaited()
         self.assertEqual(main.EMO, self.original)
         self.assertFalse(invites.PAGE_EMOJIS)
+
+
+class TelegramRoutingTests(IsolatedAsyncioTestCase):
+    async def test_webhook_follows_render_without_changing_store_url(self):
+        bot = AsyncMock()
+        dp = SimpleNamespace(resolve_used_update_types=lambda: ["message", "callback_query"])
+        with patch.multiple(main.C, BASE_URL="https://store.example", RENDER_URL="https://bot.onrender.com"):
+            with self.assertLogs(main.log) as logs:
+                await main.register_telegram_webhook(bot, dp, "/webhook/test-path", "test-secret")
+            bot.set_webhook.assert_awaited_once_with(
+                "https://bot.onrender.com/webhook/test-path", secret_token="test-secret",
+                allowed_updates=["message", "callback_query"], drop_pending_updates=False)
+            self.assertEqual(main.C.BASE_URL, "https://store.example")
+            self.assertNotIn("test-path", str(logs.output))
+            self.assertNotIn("test-secret", str(logs.output))
+
+    def test_non_render_urls(self):
+        for base in ("https://store.example", ""):
+            with patch.multiple(main.C, BASE_URL=base, RENDER_URL=""):
+                self.assertEqual(main.C.telegram_base_url(), base)

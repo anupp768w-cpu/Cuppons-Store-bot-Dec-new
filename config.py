@@ -29,7 +29,15 @@ DEPOSIT_INFO = os.getenv(
     "DEPOSIT_INFO", "Add funds by contacting support. Send your Telegram ID and payment proof."
 )
 
-BASE_URL = (os.getenv("WEBHOOK_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+BASE_URL = os.getenv("WEBHOOK_BASE_URL", "").strip().rstrip("/") or RENDER_URL
+
+
+def telegram_base_url():
+    # Keep Telegram delivery independent of the storefront's DNS during migrations.
+    return RENDER_URL or BASE_URL
+
+
 PORT = int(os.getenv("PORT", "10000"))
 
 # v2 features
