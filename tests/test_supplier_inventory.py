@@ -53,6 +53,35 @@ class SharedStock(unittest.IsolatedAsyncioTestCase):
         for qty in (0, 2):
             self.assertEqual(main.find_by_hash({KEY: listing(stock=qty)}, main.pkh(LOCAL))["key"], KEY)
 
+    async def test_telegram_selector_keeps_supplier_range_with_four_private_items(self):
+        api = dict(API, name="Gemini Plus 12m Links", stock=0, max=500)
+        own = dict(OWN, name=api["name"], stock=4, max=10, price=Decimal("2.42"))
+        p = stock.merge({KEY: api}, {LOCAL: own})[KEY]
+        text, keyboard = main.product_screen(p, 1, 123)
+        self.assertIn("4 in stock", text)
+        self.assertIn("1–500", text)
+        for tier in ("1–19", "20–49", "50–99", "100–500"):
+            self.assertIn(tier, text)
+        buttons = keyboard.inline_keyboard[:2]
+        self.assertEqual([[b.text for b in row] for row in buttons],
+                         [["1", "5", "10", "20"], ["30", "50", "100", "500"]])
+        self.assertEqual(main.qty_limit(p), 4)
+        self.assertEqual(main.quantity_selector_max(own), 10)
+        cb = SimpleNamespace(data="pcq:" + KEY, answer=AsyncMock(), from_user=SimpleNamespace(id=123))
+        state = AsyncMock()
+        with patch.multiple(main, get_products=AsyncMock(return_value={KEY: p}), ask=AsyncMock(),
+                            show=AsyncMock(), order_review=AsyncMock(return_value=("review", None))):
+            await main.cb_custom_qty(cb, state)
+            self.assertIn("500", main.ask.await_args.args[3])
+            cb.data = buttons[1][-1].callback_data
+            await main.cb_qty(cb, {"balance": 50}, state)
+            self.assertIn("Only 4", cb.answer.await_args.args[0])
+            self.assertTrue(cb.answer.await_args.kwargs["show_alert"])
+            main.order_review.assert_not_awaited()
+            cb.data = buttons[0][0].callback_data
+            await main.cb_qty(cb, {"balance": 50}, state)
+            main.order_review.assert_awaited_once_with({"balance": 50}, p, 1)
+
     def test_category_stays_with_listing_but_terms_follow_delivery(self):
         own = dict(OWN, raw={"category": "My products", "description": "Private terms"}, reseller=True)
         for raw in ({"category": "Premium Plans"}, {"category_name": {"title": "Original Brand"}}, {}):

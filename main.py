@@ -921,9 +921,14 @@ def product_back(prods: dict, p, uid: int | None = None) -> str:
 QTY_CHIPS = (1, 5, 10, 20, 30, 50, 100)
 
 
+def quantity_selector_max(p):
+    """Keep the original Telegram selector while private stock is fulfilled first."""
+    return max(1, int(p.get("_supplier", p)["max"]))
+
+
 def product_screen(p: dict, n: int, uid: int):
     key = p["key"]
-    mx = max(1, int(p["max"]))  # the buttons follow the per-order limit, NOT the stock: a too-high pick gets an "Only N available" popup
+    mx = quantity_selector_max(p)
     up = f"{inr_only(unit_price(p))} / {usdt(unit_price(p))}"
     starts = [x for x in (1, 20, 50, 100) if x <= mx] or [1]
     ends = [(starts[i + 1] - 1) if i + 1 < len(starts) else mx for i in range(len(starts))]
@@ -1003,7 +1008,7 @@ async def cb_custom_qty(cb: CallbackQuery, state: FSMContext):
     if not p or p["stock"] <= 0:
         return await cb.answer("Unavailable", show_alert=True)
     await cb.answer()
-    await ask(cb, state, PqState.value, tidy(S.render("qty_ask", C.BOT_NAME, name=esc(nice(p["name"])), max=p["max"])), f"p:{key}", key=key)
+    await ask(cb, state, PqState.value, tidy(S.render("qty_ask", C.BOT_NAME, name=esc(nice(p["name"])), max=quantity_selector_max(p))), f"p:{key}", key=key)
 
 
 @router.message(PqState.value)
