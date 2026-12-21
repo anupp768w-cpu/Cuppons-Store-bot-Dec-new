@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101014" />
+    <meta
+      name="description"
+      content="Browse Cuppon's Store for digital subscriptions and software, compare plans and access deliveries in your order history."
+    />
+    <title>Cuppon's Store — Digital subscriptions</title>
+    <link rel="icon" href="/w/assets/favicon.png" type="image/png" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/w/assets/jakarta.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/w/assets/dm.woff2" />
+    <link rel="stylesheet" href="/w/assets/store.css" />
+    <link rel="stylesheet" href="/w/assets/motion.css" />
+    <link rel="stylesheet" href="/w/assets/interactive.css" />
+    <link rel="stylesheet" href="/w/assets/bits.css" />
+    <link rel="stylesheet" href="/w/assets/storefront.css" />
+    <script type="module" src="/w/assets/shop.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/" aria-label="Cuppon's Store home">
+          <span class="mascot"
+            ><img src="/w/assets/cuppons-store.webp" alt="" width="52" height="52"
+          /></span>
+          <span data-brand>Cuppon's <em>Store</em></span>
+        </a>
+        <div class="find">
+          <label class="search"
+            ><i data-icon="search"></i>
+            <input
+              id="query"
+              aria-label="Search products"
+              type="search"
+              autocomplete="off"
+              placeholder="Search products"
+            />
+            <kbd>/</kbd>
+          </label>
+          <button class="to-top" data-act="top" aria-label="Back to top" title="Back to top">
+            <svg class="progress" viewBox="0 0 36 36" aria-hidden="true">
+              <circle cx="18" cy="18" r="15.75" />
+              <circle class="track" cx="18" cy="18" r="15.75" pathLength="1" />
+            </svg>
+            <i data-icon="arrow-down"></i>
+          </button>
+        </div>
+        <nav aria-label="Account">
+          <button class="navlink" aria-label="My orders" data-act="orders">
+            <i data-icon="package"></i> My orders
+          </button>
+          <button class="navlink" aria-label="Wallet" data-act="wallet">
+            <i data-icon="wallet"></i><span id="wallet-label">Wallet</span>
+          </button>
+          <span class="separator"></span>
+          <button class="square" data-act="saved" aria-label="Saved products">
+            <i data-icon="heart"></i><b data-saved hidden></b>
+          </button>
+          <button class="square" data-act="cart" aria-label="Shopping cart">
+            <i data-icon="shopping-cart"></i><b data-count hidden></b>
+          </button>
+          <button class="primary sign" data-act="account">
+            <i data-icon="user-round"></i><span id="user-label">Sign in</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="notice" role="status" hidden></div>
+      <section class="hero" aria-label="Featured plans" aria-roledescription="carousel">
+        <div id="spotlight">
+          <div class="shelf-head">
+            <h1 id="headline">Featured plans</h1>
+            <button class="browse-link" data-act="browse">
+              Browse all <i data-icon="arrow-down"></i>
+            </button>
+          </div>
+          <div class="rail" aria-hidden="true">
+            <div class="pass"></div>
+            <div class="pass"></div>
+            <div class="pass"></div>
+          </div>
+        </div>
+      </section>
+      <section id="catalog" aria-labelledby="catalog-title">
+        <div class="category-strip">
+          <div id="categories" role="group" aria-label="Categories"></div>
+          <button class="square back" data-act="scrollLeft" aria-label="Previous categories" hidden>
+            <i data-icon="chevron-left"></i>
+          </button>
+          <button class="square forward" data-act="scrollRight" aria-label="More categories" hidden>
+            <i data-icon="chevron-right"></i>
+          </button>
+        </div>
+        <div class="toolbar">
+          <h2 id="catalog-title">All products</h2>
+          <span id="total" aria-live="polite"></span>
+          <div class="options">
+            <label class="stock-toggle"
+              ><input type="checkbox" role="switch" id="in-stock" /><span></span>In stock</label
+            >
+            <label class="sort"
+              ><i data-icon="arrow-up-down"></i><span id="sort-label">Featured</span
+              ><i data-icon="chevron-down"></i>
+              <select id="sort" aria-label="Sort products">
+                <option value="featured">Featured</option>
+                <option value="low">Price low to high</option>
+                <option value="high">Price high to low</option>
+                <option value="name">Name A–Z</option>
+              </select>
+            </label>
+            <div class="views">
+              <button data-act="grid" aria-label="Grid view" aria-pressed="true">
+                <i data-icon="layout-grid"></i>
+              </button>
+              <button data-act="list" aria-label="List view" aria-pressed="false">
+                <i data-icon="list"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="products" aria-live="polite"></div>
+        <div class="catalog-end">
+          <button data-act="more" class="outline" hidden>
+            Show more <i data-icon="chevron-down"></i>
+          </button>
+          <button data-act="reload" class="text small">
+            <i data-icon="refresh-cw"></i><span id="updated">Refresh catalog</span>
+          </button>
+        </div>
+      </section>
+      <noscript>Enable JavaScript to browse products and use your wallet.</noscript>
+    </main>
+    <footer>
+      <div class="wrap">
+        <div class="footer-row">
+          <a class="brand" href="/" aria-label="Cuppon's Store home">
+            <span class="mascot"
+              ><img src="/w/assets/cuppons-store.webp" alt="" width="52" height="52"
+            /></span>
+            <span data-brand>Cuppon's <em>Store</em></span>
+          </a>
+          <button data-act="how">How it works</button>
+          <button data-act="orders">My orders</button>
+          <button data-act="support"><i data-icon="headset"></i> Support</button>
+        </div>
+        <div class="legal">
+          <span id="rate"></span
+          ><span>All product names and logos belong to their respective owners.</span>
+        </div>
+      </div>
+    </footer>
+    <nav id="mobile" aria-label="Store">
+      <button data-act="home"><i data-icon="store"></i>Store</button>
+      <button data-act="saved"><i data-icon="heart"></i>Saved<b data-saved hidden></b></button>
+      <button data-act="orders"><i data-icon="package"></i>Orders</button>
+      <button data-act="wallet"><i data-icon="wallet"></i>Wallet</button>
+      <button data-act="cart"><i data-icon="shopping-cart"></i>Cart<b data-count hidden></b></button>
+    </nav>
+    <dialog aria-labelledby="dialog-title"><div id="panel"></div></dialog>
+    <div id="flights" aria-hidden="true"></div>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

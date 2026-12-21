@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__BOT__ Reseller API · Documentation</title>
+<meta name="description" content="REST API for __BOT__ resellers. Order digital products programmatically at __DISC__% below the bot price.">
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#14171f; --muted:#5b6475; --line:#e3e6ec; --brand:#2563eb; --brand-ink:#ffffff; --soft:#eef3ff;
+  --code-bg:#0f1420; --code-ink:#e6e9f2; --ok:#12805c; --warn:#b45309; --bad:#b42318;
+  --get:#0b7a4b; --post:#1d4ed8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c0f16; --panel:#131824; --ink:#e8ebf3; --muted:#98a2b8; --line:#242b3b; --brand:#6ea0ff; --brand-ink:#0b1020; --soft:#16203a;
+    --code-bg:#090c13; --code-ink:#dfe5f5; --ok:#4ade9b; --warn:#f2b155; --bad:#ff8b7d; --get:#4ade9b; --post:#7fb0ff;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c0f16; --panel:#131824; --ink:#e8ebf3; --muted:#98a2b8; --line:#242b3b; --brand:#6ea0ff; --brand-ink:#0b1020; --soft:#16203a;
+  --code-bg:#090c13; --code-ink:#dfe5f5; --ok:#4ade9b; --warn:#f2b155; --bad:#ff8b7d; --get:#4ade9b; --post:#7fb0ff;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+code,pre,kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--soft);padding:.12em .4em;border-radius:6px;font-size:.88em}
+header.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{max-width:1180px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.pill{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--brand);font-weight:600}
+.spacer{flex:1}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
+button.ghost:hover{border-color:var(--brand)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px}
+nav.side{position:sticky;top:72px;align-self:start;max-height:calc(100vh - 90px);overflow:auto;padding:28px 0}
+nav.side h6{margin:18px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+nav.side a{display:block;padding:5px 10px;border-radius:8px;color:var(--ink);font-size:14.5px}
+nav.side a:hover{background:var(--soft);text-decoration:none}
+nav.side a.on{background:var(--soft);color:var(--brand);font-weight:600}
+main{padding:36px 0 90px;min-width:0}
+.hero{background:linear-gradient(135deg,var(--soft),transparent 70%);border:1px solid var(--line);border-radius:18px;padding:30px 28px;margin-bottom:34px}
+.hero h1{margin:0 0 8px;font-size:clamp(26px,4vw,36px);letter-spacing:-.02em;line-height:1.15}
+.hero p{margin:0 0 16px;color:var(--muted);max-width:60ch}
+.facts{display:flex;flex-wrap:wrap;gap:10px}
+.fact{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.fact b{display:block;font-size:18px}.fact span{font-size:12.5px;color:var(--muted)}
+section{margin:0 0 54px}
+h2{font-size:26px;letter-spacing:-.015em;margin:0 0 14px;padding-top:6px}
+h3{font-size:19px;margin:30px 0 8px}
+p{margin:0 0 14px}
+ul{padding-left:1.2em}li{margin:4px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0}
+.note{border-left:4px solid var(--brand);background:var(--soft);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0}
+.note.warn{border-color:var(--warn)}
+.note b:first-child{display:block;margin-bottom:2px}
+.ep{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
+.m{font:700 12px ui-monospace,Menlo,monospace;padding:4px 9px;border-radius:7px;color:#fff}
+.m.get{background:var(--get)}.m.post{background:var(--post)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .m{color:#08101f}}
+:root[data-theme="dark"] .m{color:#08101f}
+.path{font:600 15.5px ui-monospace,Menlo,monospace;word-break:break-all}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:10px 0 18px;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;min-width:520px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+.req{color:var(--bad);font-size:12px;font-weight:600}
+.tabs{display:flex;gap:4px;margin:12px 0 0}
+.tabs button{border:1px solid var(--line);border-bottom:0;background:var(--bg);color:var(--muted);padding:7px 14px;border-radius:10px 10px 0 0;font:600 13px inherit;cursor:pointer}
+.tabs button.on{background:var(--code-bg);color:var(--code-ink);border-color:var(--code-bg)}
+.pane{display:none}.pane.on{display:block}
+.codebox{position:relative}
+pre{margin:0 0 16px;background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:16px 18px;overflow:auto;font-size:13.5px;line-height:1.6}
+.tabs+.pane pre,.tabs+.pane+.pane pre{border-top-left-radius:0}
+.copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.08);color:var(--code-ink);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:4px 9px;font:600 12px inherit;cursor:pointer}
+.copy:hover{background:rgba(255,255,255,.18)}
+.k{color:#8fb4ff}.s{color:#9be3b0}.n{color:#f5c27a}.c{color:#7e89a3}
+.status{display:inline-block;font:600 12.5px ui-monospace,Menlo,monospace;padding:2px 8px;border-radius:6px;background:var(--soft)}
+footer{border-top:1px solid var(--line);padding:26px 20px;text-align:center;color:var(--muted);font-size:14px}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}nav.side{position:static;max-height:none;padding:14px 0 0;border-bottom:1px solid var(--line)}nav.side div{display:flex;flex-wrap:wrap;gap:4px}nav.side h6{display:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="bar"><span class="logo">__BOT__</span><span class="pill">Reseller API v1</span><span class="spacer"></span>
+<a href="/api/openapi.json" style="font-size:14px">OpenAPI JSON</a>
+<button class="ghost" id="theme" aria-label="Toggle theme">Theme</button></div></header>
+
+<div class="wrap">
+<nav class="side" id="toc"><div>
+<h6>Start</h6>
+<a href="#intro">Introduction</a><a href="#quickstart">Quick start</a><a href="#auth">Authentication</a><a href="#pricing">Pricing</a>
+<h6>Concepts</h6>
+<a href="#limits">Rate limits</a><a href="#idempotency">Safe retries</a><a href="#errors">Errors</a>
+<h6>Endpoints</h6>
+<a href="#ping">GET /ping</a><a href="#me">GET /me</a><a href="#balance">GET /balance</a><a href="#products">GET /products</a><a href="#product">GET /products/{key}</a>
+<a href="#purchase">POST /purchase</a><a href="#order">GET /orders/{id}</a><a href="#orders">GET /orders</a>
+<h6>Guides</h6>
+<a href="#examples">Full examples</a><a href="#practices">Best practices</a><a href="#changelog">Changelog</a>
+</div></nav>
+
+<main>
+<div class="hero">
+  <h1>Sell __BOT__ products from your own code.</h1>
+  <p>A simple JSON REST API: list live stock, check your wallet and place orders. Items are returned instantly in the response. You pay <b>__DISC__% less</b> than the normal bot price.</p>
+  <div class="facts">
+    <div class="fact"><b>__DISC__% off</b><span>vs. bot price</span></div>
+    <div class="fact"><b>__RATE__ / min</b><span>per API key</span></div>
+    <div class="fact"><b>USD</b><span>wallet billing</span></div>
+    <div class="fact"><b>JSON</b><span>over HTTPS</span></div>
+  </div>
+</div>
+
+<section id="intro">
+<h2>Introduction</h2>
+<p>Everything is billed from the same <b>wallet</b> you already use in the Telegram bot. There are no monthly fees: you only pay for the orders you place.</p>
+<div class="card"><b>Base URL</b><br><code id="base">__BASE__</code></div>
+<ul>
+<li>All requests and responses are JSON (<code>Content-Type: application/json</code>).</li>
+<li>All amounts are in <b>USD</b> and returned as strings (for example <code>"1.02"</code>) so you never lose precision.</li>
+<li>Timestamps are ISO 8601 in UTC.</li>
+</ul>
+</section>
+
+<section id="quickstart">
+<h2>Quick start</h2>
+<ol>
+<li>Open the bot and add funds to your wallet.</li>
+<li>In the bot tap <b>Reseller API</b> → <b>Generate API key</b>. Copy the key: it is shown only once.</li>
+<li>Make your first call:</li>
+</ol>
+<div class="codebox"><pre><span class="c"># list what you can sell right now</span>
+curl -s __BASE__/products?in_stock=true \
+  -H "X-API-Key: chk_YOUR_KEY"</pre><button class="copy">Copy</button></div>
+<div class="codebox"><pre><span class="c"># buy 1 item (client_ref makes retries safe)</span>
+curl -s -X POST __BASE__/purchase \
+  -H "X-API-Key: chk_YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"product":"gemini_link","quantity":1,"client_ref":"order-1001"}'</pre><button class="copy">Copy</button></div>
+</section>
+
+<section id="auth">
+<h2>Authentication</h2>
+<p>Send your key in the <code>X-API-Key</code> header on every request (except <code>/ping</code>). <code>Authorization: Bearer chk_…</code> is accepted too.</p>
+<div class="note warn"><b>Keep your key secret</b>Use it only from your server. Never put it in a website, mobile app or public repository. If it leaks, regenerate it in the bot: the old key stops working immediately.</div>
+<ul>
+<li>One key per account. Regenerating replaces the previous key.</li>
+<li>We store only a hash of your key, so we cannot show it again or recover it.</li>
+<li>Wrong keys are throttled per IP address.</li>
+</ul>
+</section>
+
+<section id="pricing">
+<h2>Pricing</h2>
+<p>The price of every product through the API is the normal bot price minus <b>__DISC__%</b>. The <code>price_usd</code> field in <code>/products</code> is already the final price for <b>one</b> item.</p>
+<div class="card">
+<b>Example</b><br>Bot price <code>$1.20</code> → API price <code>$1.02</code> (__DISC__% off). Buying 10 items costs <code>$10.20</code>.
+</div>
+<ul>
+<li>You are charged when the order is placed. If the supplier cannot deliver, you are refunded automatically.</li>
+<li>Prices follow the live catalog and can change. Always read the price from <code>/products</code> before you resell.</li>
+<li>For some products the discount is limited so the price never drops below our cost. <code>/products</code> always shows the real price you pay.</li>
+</ul>
+</section>
+
+<section id="limits">
+<h2>Rate limits</h2>
+<p>Each key may make <b>__RATE__ requests per minute</b> and have up to <b>__INFLIGHT__ orders</b> processing at the same time. Every response includes:</p>
+<table>
+<tr><th>Header</th><th>Meaning</th></tr>
+<tr><td><code>X-RateLimit-Limit</code></td><td>Requests allowed per minute</td></tr>
+<tr><td><code>X-RateLimit-Remaining</code></td><td>Requests left in the current window</td></tr>
+<tr><td><code>X-RateLimit-Reset</code></td><td>Seconds until the window frees up</td></tr>
+<tr><td><code>Retry-After</code></td><td>Only on <span class="status">429</span> / <span class="status">503</span>: seconds to wait</td></tr>
+</table>
+<p>Cache <code>/products</code> for 20-30 seconds instead of calling it for every customer.</p>
+</section>
+
+<section id="idempotency">
+<h2>Safe retries (idempotency)</h2>
+<p>Networks fail. If you do not get a response to <code>POST /purchase</code>, you must be able to retry <b>without being charged twice</b>. Send a unique <code>client_ref</code> in the body (or the <code>Idempotency-Key</code> header) for each order of yours.</p>
+<ul>
+<li>Same <code>client_ref</code> again → you get the <b>original result back</b> with <code>"idempotent_replay": true</code>. Nothing is charged again.</li>
+<li>If the order failed and was refunded, retrying with the same <code>client_ref</code> returns that failed result. Use a <b>new</b> <code>client_ref</code> to try again.</li>
+<li>Use 1-64 characters: letters, digits and <code>_ . : -</code>. Your own order number is a good choice.</li>
+</ul>
+<div class="note"><b>Status 202 means "still processing"</b>Rarely, a supplier answer takes too long. The order is then <code>processing</code>, your money stays reserved and the order is reviewed by us. Poll <code>GET /orders/{order_id}</code> and do <b>not</b> place a new order for the same customer.</div>
+</section>
+
+<section id="errors">
+<h2>Errors</h2>
+<p>Errors use a normal HTTP status and a JSON body:</p>
+<div class="codebox"><pre>{
+  <span class="k">"ok"</span>: <span class="n">false</span>,
+  <span class="k">"error"</span>: {
+    <span class="k">"code"</span>: <span class="s">"insufficient_balance"</span>,
+    <span class="k">"message"</span>: <span class="s">"Not enough wallet balance. Add funds in the bot."</span>,
+    <span class="k">"required_usd"</span>: <span class="s">"10.2"</span>,
+    <span class="k">"balance_usd"</span>: <span class="s">"4.5"</span>
+  }
+}</pre><button class="copy">Copy</button></div>
+<p>Switch on <code>error.code</code> in your code, not on the message text.</p>
+<table>
+<tr><th>HTTP</th><th>code</th><th>Meaning</th></tr>
+<tr><td>400</td><td><code>invalid_json</code></td><td>Body is not valid JSON</td></tr>
+<tr><td>401</td><td><code>missing_api_key</code> · <code>invalid_api_key</code></td><td>No key, or the key is wrong / was regenerated</td></tr>
+<tr><td>402</td><td><code>insufficient_balance</code></td><td>Wallet too low. Response shows <code>required_usd</code> and <code>balance_usd</code></td></tr>
+<tr><td>403</td><td><code>account_blocked</code></td><td>The account may not use the API</td></tr>
+<tr><td>404</td><td><code>product_not_found</code> · <code>order_not_found</code> · <code>not_found</code></td><td>Unknown product, order or endpoint</td></tr>
+<tr><td>409</td><td><code>out_of_stock</code> · <code>insufficient_stock</code> · <code>duplicate_request</code> · <code>client_ref_in_use</code></td><td>Stock changed, or the same <code>client_ref</code> is being processed right now</td></tr>
+<tr><td>422</td><td><code>invalid_request</code> · <code>invalid_quantity</code> · <code>quantity_too_large</code> · <code>invalid_client_ref</code></td><td>A field is missing or out of range</td></tr>
+<tr><td>429</td><td><code>rate_limited</code> · <code>too_many_concurrent_orders</code> · <code>too_many_failed_attempts</code></td><td>Slow down and honour <code>Retry-After</code></td></tr>
+<tr><td>500</td><td><code>internal_error</code></td><td>Our side. Safe to retry (use <code>client_ref</code> on purchases)</td></tr>
+<tr><td>503</td><td><code>supplier_unavailable</code> · <code>maintenance</code> · <code>api_disabled</code></td><td>Temporarily unavailable. Nothing was charged</td></tr>
+</table>
+</section>
+
+<section id="ping">
+<h2>GET /ping</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/ping</span></div>
+<p>Health check. No API key needed.</p>
+<div class="codebox"><pre>{ <span class="k">"ok"</span>: <span class="n">true</span>, <span class="k">"service"</span>: <span class="s">"reseller-api"</span>, <span class="k">"version"</span>: <span class="s">"__VERSION__"</span>, <span class="k">"time"</span>: <span class="s">"2026-01-01T10:00:00+00:00"</span> }</pre></div>
+</section>
+
+<section id="me">
+<h2>GET /me</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/me</span></div>
+<p>Your account, wallet balance and key details.</p>
+<div class="codebox"><pre>{
+  <span class="k">"ok"</span>: <span class="n">true</span>,
+  <span class="k">"user_id"</span>: <span class="n">123456789</span>,
+  <span class="k">"balance_usd"</span>: <span class="s">"25.4"</span>,
+  <span class="k">"discount_percent"</span>: <span class="s">"__DISC__"</span>,
+  <span class="k">"rate_limit_per_minute"</span>: <span class="n">__RATE__</span>,
+  <span class="k">"key_prefix"</span>: <span class="s">"chk_AbCd1234"</span>,
+  <span class="k">"key_created_at"</span>: <span class="s">"2026-01-01T09:30:00+00:00"</span>
+}</pre></div>
+</section>
+
+<section id="balance">
+<h2>GET /balance</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/balance</span></div>
+<p>Your current wallet balance. Add funds in the bot (UPI or crypto via CCPayment).</p>
+<div class="codebox"><pre>{ <span class="k">"ok"</span>: <span class="n">true</span>, <span class="k">"balance_usd"</span>: <span class="s">"25.4"</span> }</pre></div>
+</section>
+
+<section id="products">
+<h2>GET /products</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/products</span></div>
+<p>All products with live stock and <b>your API price</b>. Products are sorted in-stock first.</p>
+<table>
+<tr><th>Query</th><th>Type</th><th>Description</th></tr>
+<tr><td><code>in_stock</code></td><td>boolean</td><td><code>true</code> returns only products you can buy now</td></tr>
+<tr><td><code>category</code></td><td>string</td><td>Filter by category, for example <code>AI Tools</code></td></tr>
+<tr><td><code>search</code></td><td>string</td><td>Case-insensitive match on name or key</td></tr>
+</table>
+<div class="codebox"><pre>{
+  <span class="k">"ok"</span>: <span class="n">true</span>,
+  <span class="k">"discount_percent"</span>: <span class="s">"__DISC__"</span>,
+  <span class="k">"count"</span>: <span class="n">2</span>,
+  <span class="k">"products"</span>: [
+    {
+      <span class="k">"key"</span>: <span class="s">"gemini_link"</span>,
+      <span class="k">"name"</span>: <span class="s">"Gemini Link"</span>,
+      <span class="k">"category"</span>: <span class="s">"AI Tools"</span>,
+      <span class="k">"price_usd"</span>: <span class="s">"1.02"</span>,
+      <span class="k">"stock"</span>: <span class="n">54</span>,
+      <span class="k">"max_quantity"</span>: <span class="n">54</span>,
+      <span class="k">"in_stock"</span>: <span class="n">true</span>
+    }
+  ]
+}</pre></div>
+<table>
+<tr><th>Field</th><th>Description</th></tr>
+<tr><td><code>key</code></td><td>Stable product id. Use it in <code>/purchase</code></td></tr>
+<tr><td><code>price_usd</code></td><td>Your price for <b>one</b> item</td></tr>
+<tr><td><code>stock</code></td><td>Items available now</td></tr>
+<tr><td><code>max_quantity</code></td><td>Largest <code>quantity</code> you can order at once</td></tr>
+</table>
+</section>
+
+<section id="product">
+<h2>GET /products/{key}</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/products/{key}</span></div>
+<p>One product. Same fields as above inside <code>"product"</code>. Returns <span class="status">404</span> <code>product_not_found</code> for an unknown key.</p>
+</section>
+
+<section id="purchase">
+<h2>POST /purchase</h2>
+<div class="ep"><span class="m post">POST</span><span class="path">/purchase</span></div>
+<p>Place an order. The total is charged from your wallet and the items are returned in the same response.</p>
+<table>
+<tr><th>Body field</th><th>Type</th><th>Description</th></tr>
+<tr><td><code>product</code> <span class="req">required</span></td><td>string</td><td>Product <code>key</code></td></tr>
+<tr><td><code>quantity</code></td><td>integer</td><td>1 or more, default 1, up to the product's <code>max_quantity</code></td></tr>
+<tr><td><code>client_ref</code></td><td>string</td><td>Your unique id for this order (see <a href="#idempotency">Safe retries</a>). Can also be sent as the <code>Idempotency-Key</code> header</td></tr>
+</table>
+<h3>Request</h3>
+<div class="codebox"><pre>POST __BASE__/purchase
+X-API-Key: chk_YOUR_KEY
+Content-Type: application/json
+
+{ <span class="k">"product"</span>: <span class="s">"gemini_link"</span>, <span class="k">"quantity"</span>: <span class="n">2</span>, <span class="k">"client_ref"</span>: <span class="s">"order-1001"</span> }</pre></div>
+<h3>Response <span class="status">200</span></h3>
+<div class="codebox"><pre>{
+  <span class="k">"ok"</span>: <span class="n">true</span>,
+  <span class="k">"order"</span>: {
+    <span class="k">"order_id"</span>: <span class="s">"AP260101A1B2C3D4"</span>,
+    <span class="k">"product"</span>: <span class="s">"gemini_link"</span>,
+    <span class="k">"product_name"</span>: <span class="s">"Gemini Link"</span>,
+    <span class="k">"quantity"</span>: <span class="n">2</span>,
+    <span class="k">"status"</span>: <span class="s">"completed"</span>,
+    <span class="k">"total_usd"</span>: <span class="s">"2.04"</span>,
+    <span class="k">"items"</span>: [ <span class="s">"https://example.com/redeem/AAA"</span>, <span class="s">"https://example.com/redeem/BBB"</span> ],
+    <span class="k">"created_at"</span>: <span class="s">"2026-01-01T10:00:01+00:00"</span>,
+    <span class="k">"completed_at"</span>: <span class="s">"2026-01-01T10:00:02+00:00"</span>
+  },
+  <span class="k">"balance_usd"</span>: <span class="s">"23.36"</span>
+}</pre></div>
+<ul>
+<li><code>items</code> holds one string per item. Items with several fields come as lines such as <code>email: a@b.com</code>.</li>
+<li><code>total_usd</code> is what was actually charged. If the supplier price dropped between your request and delivery, the difference is refunded automatically.</li>
+<li>Status <code>processing</code> (HTTP <span class="status">202</span>): poll <a href="#order">GET /orders/{id}</a>.</li>
+</ul>
+</section>
+
+<section id="order">
+<h2>GET /orders/{order_id}</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/orders/{order_id}</span></div>
+<p>One of your orders, including the delivered <code>items</code> once <code>status</code> is <code>completed</code>.</p>
+<table>
+<tr><th>status</th><th>Meaning</th></tr>
+<tr><td><code>completed</code></td><td>Delivered. <code>items</code> is present</td></tr>
+<tr><td><code>processing</code></td><td>Still being handled. Check again in a few seconds</td></tr>
+<tr><td><code>failed</code></td><td>Not delivered and fully refunded. <code>error</code> explains why</td></tr>
+</table>
+</section>
+
+<section id="orders">
+<h2>GET /orders</h2>
+<div class="ep"><span class="m get">GET</span><span class="path">/orders?limit=20&amp;offset=0</span></div>
+<p>Your latest orders, newest first (<code>limit</code> up to 100). Items are not included in the list: open one order to read them.</p>
+</section>
+
+<section id="examples">
+<h2>Full examples</h2>
+<p>A complete "buy with safe retry" flow in three languages.</p>
+<div class="tabs" data-g="ex"><button class="on" data-t="py">Python</button><button data-t="js">Node.js</button><button data-t="php">PHP</button></div>
+<div class="pane on" data-g="ex" data-t="py"><div class="codebox"><pre>import time, uuid, requests
+
+BASE = "__BASE__"
+HEAD = {"X-API-Key": "chk_YOUR_KEY"}
+
+def buy(product, qty=1):
+    ref = f"shop-{uuid.uuid4()}"            # one unique id per customer order
+    for attempt in range(4):
+        try:
+            r = requests.post(f"{BASE}/purchase", headers=HEAD, timeout=40,
+                              json={"product": product, "quantity": qty, "client_ref": ref})
+        except requests.RequestException:
+            time.sleep(2 ** attempt)         # network error: retry with the SAME client_ref
+            continue
+        data = r.json()
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(int(r.headers.get("Retry-After", 2 ** attempt)))
+            continue
+        if r.status_code == 202:             # still processing: poll the order
+            return wait_for(data["order"]["order_id"])
+        if not data["ok"]:
+            raise RuntimeError(data["error"]["code"])
+        return data["order"]["items"]
+    raise RuntimeError("gave up after retries")
+
+def wait_for(order_id):
+    for _ in range(30):
+        o = requests.get(f"{BASE}/orders/{order_id}", headers=HEAD).json()["order"]
+        if o["status"] == "completed":
+            return o["items"]
+        if o["status"] == "failed":
+            raise RuntimeError(o["error"])
+        time.sleep(3)
+    raise TimeoutError(order_id)
+
+print(buy("gemini_link", 2))</pre><button class="copy">Copy</button></div></div>
+<div class="pane" data-g="ex" data-t="js"><div class="codebox"><pre>const BASE = "__BASE__";
+const HEAD = { "X-API-Key": "chk_YOUR_KEY", "Content-Type": "application/json" };
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+async function buy(product, quantity = 1) {
+  const client_ref = "shop-" + crypto.randomUUID();       // one unique id per customer order
+  for (let attempt = 0; attempt &lt; 4; attempt++) {
+    let res;
+    try {
+      res = await fetch(`${BASE}/purchase`, { method: "POST", headers: HEAD,
+        body: JSON.stringify({ product, quantity, client_ref }) });
+    } catch { await sleep(2 ** attempt * 1000); continue; }   // network error: retry with the SAME client_ref
+    const data = await res.json();
+    if (res.status === 429 || res.status &gt;= 500) {
+      await sleep(Number(res.headers.get("Retry-After") || 2 ** attempt) * 1000); continue;
+    }
+    if (res.status === 202) return waitFor(data.order.order_id);
+    if (!data.ok) throw new Error(data.error.code);
+    return data.order.items;
+  }
+  throw new Error("gave up after retries");
+}
+
+async function waitFor(id) {
+  for (let i = 0; i &lt; 30; i++) {
+    const { order } = await (await fetch(`${BASE}/orders/${id}`, { headers: HEAD })).json();
+    if (order.status === "completed") return order.items;
+    if (order.status === "failed") throw new Error(order.error);
+    await sleep(3000);
+  }
+  throw new Error("timeout " + id);
+}
+
+buy("gemini_link", 2).then(console.log);</pre><button class="copy">Copy</button></div></div>
+<div class="pane" data-g="ex" data-t="php"><div class="codebox"><pre>&lt;?php
+$base = "__BASE__";
+$key  = "chk_YOUR_KEY";
+
+function api($method, $path, $body = null) {
+    global $base, $key;
+    $ch = curl_init($base . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER =&gt; true, CURLOPT_TIMEOUT =&gt; 40, CURLOPT_CUSTOMREQUEST =&gt; $method,
+        CURLOPT_HTTPHEADER =&gt; ["X-API-Key: $key", "Content-Type: application/json"],
+        CURLOPT_POSTFIELDS =&gt; $body ? json_encode($body) : null,
+    ]);
+    $out = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    return [$code, json_decode($out, true)];
+}
+
+$ref = "shop-" . bin2hex(random_bytes(8));   // one unique id per customer order
+[$code, $data] = api("POST", "/purchase", ["product" =&gt; "gemini_link", "quantity" =&gt; 1, "client_ref" =&gt; $ref]);
+print_r($data["ok"] ? $data["order"]["items"] : $data["error"]);</pre><button class="copy">Copy</button></div></div>
+</section>
+
+<section id="practices">
+<h2>Best practices</h2>
+<ul>
+<li><b>Always send a <code>client_ref</code></b> on purchases and reuse it when you retry.</li>
+<li><b>Check stock and price</b> from <code>/products</code> (cached for 20-30 s) before promising anything to your customer.</li>
+<li><b>Handle <code>402</code></b>: keep a balance buffer, or top up automatically in the bot before big campaigns.</li>
+<li><b>Store the delivered <code>items</code> immediately.</b> They are also available later via <code>GET /orders/{id}</code> and in the bot under My Orders.</li>
+<li><b>Respect <code>Retry-After</code></b> and use exponential back-off on <code>429</code> / <code>5xx</code>.</li>
+<li><b>Never expose your key</b> in front-end code. Call the API from your server only.</li>
+</ul>
+</section>
+
+<section id="changelog">
+<h2>Changelog</h2>
+<div class="card"><b>v__VERSION__</b> · first public release: products, balance, purchase with idempotency, orders, rate limits, OpenAPI spec.</div>
+<p>Questions or a feature request? Contact support in the bot.</p>
+</section>
+</main>
+</div>
+<footer>__BOT__ Reseller API · v__VERSION__</footer>
+
+<script>
+(function(){
+  // theme
+  var root=document.documentElement,btn=document.getElementById('theme');
+  try{var t=localStorage.getItem('apidocs-theme');if(t)root.setAttribute('data-theme',t)}catch(e){}
+  btn.onclick=function(){
+    var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme: dark)').matches);
+    var n=dark?'light':'dark';root.setAttribute('data-theme',n);try{localStorage.setItem('apidocs-theme',n)}catch(e){}
+  };
+  // tables scroll sideways on small screens
+  document.querySelectorAll('main table').forEach(function(t){var w=document.createElement('div');w.className='tw';t.parentNode.insertBefore(w,t);w.appendChild(t)});
+  // code tabs
+  document.querySelectorAll('.tabs').forEach(function(tabs){
+    tabs.querySelectorAll('button').forEach(function(b){b.onclick=function(){
+      var g=tabs.dataset.g;
+      tabs.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b)});
+      document.querySelectorAll('.pane[data-g="'+g+'"]').forEach(function(p){p.classList.toggle('on',p.dataset.t===b.dataset.t)});
+    }});
+  });
+  // copy buttons
+  document.querySelectorAll('.copy').forEach(function(c){c.onclick=function(){
+    var txt=c.parentNode.querySelector('pre').innerText;
+    var done=function(){c.textContent='Copied';setTimeout(function(){c.textContent='Copy'},1400)};
+    if(navigator.clipboard)navigator.clipboard.writeText(txt).then(done,done);else done();
+  }});
+  // active section in the sidebar
+  var links=[].slice.call(document.querySelectorAll('#toc a'));
+  var map={};links.forEach(function(a){map[a.getAttribute('href').slice(1)]=a});
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){
+      if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on')});var a=map[e.target.id];if(a)a.classList.add('on')}
+    })},{rootMargin:'-80px 0px -70% 0px'});
+    document.querySelectorAll('section[id]').forEach(function(s){io.observe(s)});
+  }
+})();
+</script>
+</body>
+</html>

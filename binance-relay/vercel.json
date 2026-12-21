@@ -1,0 +1,9 @@
+{
+  "regions": ["sin1"],
+  "rewrites": [
+    { "source": "/sapi/v1/pay/transactions", "destination": "/api/relay?__p=/sapi/v1/pay/transactions" },
+    { "source": "/sapi/v1/capital/deposit/address", "destination": "/api/relay?__p=/sapi/v1/capital/deposit/address" },
+    { "source": "/sapi/v1/capital/deposit/hisrec", "destination": "/api/relay?__p=/sapi/v1/capital/deposit/hisrec" },
+    { "source": "/api/v3/ticker/price", "destination": "/api/relay?__p=/api/v3/ticker/price" }
+  ]
+}

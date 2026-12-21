@@ -1,0 +1,268 @@
+/* Keep the original document flow as the controls dock. */
+:root {
+  --ease: cubic-bezier(0.19, 0.82, 0.22, 1);
+  --head-height: 81px;
+  --compact-lift: 12px;
+  --lift: 0px;
+  scroll-padding-top: calc(var(--head-height) + 76px);
+}
+:root.compact {
+  --lift: var(--compact-lift);
+}
+header {
+  transform: translateY(calc(-1 * var(--lift)));
+  transition:
+    transform 0.34s var(--ease),
+    box-shadow 0.25s,
+    background-color 0.25s;
+}
+.raised header {
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px) saturate(135%);
+  box-shadow: 0 4px 24px #2822510a;
+}
+.bar {
+  transform: translateY(calc(var(--lift) / 2));
+  transition: transform 0.34s var(--ease);
+}
+.find {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.find kbd {
+  transition: opacity 0.18s;
+}
+.deep .find kbd {
+  opacity: 0;
+}
+.deep .search {
+  padding-right: 20px;
+}
+@media (min-width: 761px) and (max-width: 990px) {
+  .search input::placeholder {
+    font-size: 12px;
+  }
+}
+.to-top {
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  margin-top: -19px;
+  color: var(--violet);
+  border-radius: 50%;
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.75;
+  transition:
+    visibility 0.2s,
+    opacity 0.2s,
+    scale 0.32s var(--ease);
+}
+.deep .to-top {
+  visibility: visible;
+  opacity: 1;
+  scale: 1;
+}
+.to-top .i {
+  transform: rotate(180deg);
+  height: 17px;
+  width: 17px;
+  stroke-width: 2;
+}
+.to-top .progress {
+  width: 32px;
+  height: 32px;
+  position: absolute;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: #e4dffa;
+  stroke-width: 2.1;
+}
+.track {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.category-strip {
+  position: sticky;
+  z-index: 3;
+  top: calc(var(--head-height) - var(--lift) + 10px);
+  transition: top 0.34s var(--ease);
+}
+.category-strip::before {
+  content: '';
+  position: absolute;
+  inset: -11px -5px -10px;
+  z-index: -1;
+  background: var(--paper);
+  transition:
+    box-shadow 0.32s,
+    background-color 0.32s,
+    border-color 0.32s;
+  border-bottom: 1px solid transparent;
+  pointer-events: none;
+}
+.docked .category-strip::before {
+  box-shadow: 0 10px 16px -14px #261d5544;
+  border-color: #e7e6ef;
+  background-color: rgba(250, 250, 253, 0.96);
+  backdrop-filter: blur(12px);
+}
+#categories {
+  overscroll-behavior-x: contain;
+}
+@media (max-width: 760px) {
+  :root {
+    --head-height: 110px;
+    scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  :root {
+    --compact-lift: 48px;
+  }
+  .bar {
+    transform: none;
+  }
+  .search {
+    transition: padding-right 0.25s var(--ease);
+  }
+  .find {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .deep .search {
+    padding-right: 43px;
+  }
+  .to-top {
+    right: 2px;
+  }
+  .raised #mobile {
+    box-shadow: 0 -4px 20px #24164e0b;
+    background: #fffffffa;
+    backdrop-filter: blur(16px);
+  }
+  .docked .category-strip::before {
+    right: -3.7vw;
+  }
+}
+@media (max-height: 530px) {
+  .category-strip {
+    position: relative;
+    top: auto;
+  }
+  .docked .category-strip::before {
+    box-shadow: none;
+    border-color: transparent;
+  }
+  :root {
+    scroll-padding-top: calc(var(--head-height) + 8px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Each layer follows the scroll position at its own rate. */
+  .hero {
+    --exit: 0;
+  }
+  .art {
+    translate: 0 calc(7% * var(--exit));
+  }
+  .chip[aria-pressed='true'] .i {
+    animation: select-chip 0.36s var(--ease);
+  }
+  .save.just-saved .i {
+    animation: like 0.44s var(--ease);
+  }
+  dialog[open] {
+    animation: panel-in 0.28s var(--ease);
+  }
+  dialog[open].drawer {
+    animation: drawer-in 0.38s var(--ease);
+  }
+  dialog[open]::backdrop {
+    animation: shade-in 0.23s ease-out;
+  }
+  @media (max-width: 760px) {
+    dialog[open],
+    dialog[open].drawer {
+      animation: sheet-in 0.36s var(--ease);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card {
+      transition:
+        translate 0.28s var(--ease),
+        box-shadow 0.28s,
+        border-color 0.2s;
+    }
+    .card:hover {
+      translate: 0 -4px;
+      box-shadow: 0 12px 26px -10px #30246624;
+    }
+    .card .logo,
+    .browse-link .i,
+    .to-top .i {
+      transition:
+        translate 0.28s var(--ease),
+        scale 0.28s var(--ease);
+    }
+    .card:hover .logo {
+      scale: 1.05;
+    }
+    .browse-link:hover .i {
+      translate: 0 3px;
+    }
+    .to-top:hover .i {
+      translate: 0 -2px;
+    }
+  }
+}
+@keyframes select-chip {
+  from {
+    scale: 0.84;
+    rotate: -12deg;
+  }
+  to {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes like {
+  0% {
+    scale: 0.72;
+  }
+  45% {
+    scale: 1.27;
+    rotate: -8deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+@keyframes drawer-in {
+  from {
+    opacity: 0.65;
+    transform: translateX(12%);
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0.65;
+    transform: translateY(16%);
+  }
+}
+@keyframes shade-in {
+  from {
+    opacity: 0;
+  }
+}

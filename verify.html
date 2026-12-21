@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify your invite</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#f6f9ff;background:radial-gradient(ellipse at 90% 0,#234460,transparent 55%),#081321;font:16px/1.5 system-ui,sans-serif;padding:32px 20px}
+main{max-width:410px;margin:auto}header{font-size:12px;font-weight:700;letter-spacing:2px;color:#80e8cb}
+section{display:flex;gap:6px;margin:16px 0 28px}i{height:4px;background:#304359;border-radius:8px;flex:1}i:first-child{background:#80e8cb}
+h1{letter-spacing:-1px;font-size:30px;margin:0}p{color:#bbcadc;margin:8px 0 22px}
+form{padding:18px;border:1px solid #304359;border-radius:22px;background:#102136}
+img,input,button{width:100%;border-radius:13px;display:block;border:none}
+img{aspect-ratio:320/108;background:#eff6ff}button,input{font:inherit;font-weight:650;padding:14px;text-align:center}
+button{background:#80e8cb;color:#092334;cursor:pointer}button:disabled{opacity:.55}
+#refresh{background:none;color:#a6cdfc;font-size:14px}
+input{background:#081321;color:white;border:1px solid #415b78;letter-spacing:5px;text-transform:uppercase;margin-bottom:14px}
+input:focus{outline:2px solid #80e8cb}footer{margin-top:18px;color:#b8c8db;font-size:14px;text-align:center}
+[hidden]{display:none}
+</style>
+<main>
+<header>INVITE VERIFICATION &nbsp; / &nbsp; 01 OF 02</header>
+<section><i></i><i></i></section>
+<h1>Confirm your invite</h1>
+<p>Enter the six characters below. Next, return to Telegram to join the community.</p>
+<form>
+<img alt="Verification code" hidden>
+<button type="button" id="refresh">↻ &nbsp; New image</button>
+<input maxlength="6" minlength="6" placeholder="ABC234" aria-label="Verification code" autocomplete="off" spellcheck="false" required>
+<button id="submit">Verify &amp; continue →</button>
+</form>
+<footer role="status"></footer>
+<footer>We use a browser ID, virtual device signals and network checks to prevent duplicate rewards. These checks only affect referral credit.</footer>
+</main>
+<script>
+const tg=window.Telegram?.WebApp, $=s=>document.querySelector(s);
+const statusText=$('footer'), input=$('input'), img=$('img');
+tg?.ready();
+tg?.expand();
+// Keep a random, origin-local browser ID. No device names or raw renderer strings are sent.
+function checks(){
+ let installation='', virtual=false;
+ try{
+  const key='cuppons.invite.installation';
+  installation=localStorage.getItem(key);
+  if(!/^[0-9a-f]{32}$/.test(installation)){
+   installation=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+   localStorage.setItem(key,installation);
+  }
+ }catch{installation=''}
+ try{
+  const gl=document.createElement('canvas').getContext('webgl');
+  const ext=gl?.getExtension('WEBGL_debug_renderer_info');
+  if(ext)virtual=/virtualbox|vmware|vbox|virgl|parallels display|android emulator|genymotion|bluestacks/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+ }catch{}
+ return {installation,virtual};
+}
+let done=false;
+async function verify(send){
+ if(done){tg.close();return}
+ const buttons=document.querySelectorAll('button');
+ buttons.forEach(b=>b.disabled=true);
+ statusText.textContent=send?'Checking…':'Preparing your code…';
+ try{
+  const data={init:tg.initData};
+  if(send)Object.assign(data,checks(),{answer:input.value});
+  const result=await (await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
+  if(result.ok){
+   done=true; input.required=false;
+   $('h1').textContent='Verified ✓';
+   $('p').textContent='Return to the bot and confirm your membership.';
+   img.hidden=input.hidden=$('#refresh').hidden=true;
+   $('#submit').textContent='Return to Telegram →';
+   statusText.textContent='';
+   tg.HapticFeedback?.notificationOccurred('success');
+   return;
+  }
+  input.value='';
+  if(result.image){
+   img.src='data:image/png;base64,'+result.image;
+   img.hidden=false;
+   statusText.textContent='Valid for 2 minutes • Case insensitive';
+  }else statusText.textContent=result.error;
+ }catch{statusText.textContent='Connection interrupted. Return to the bot and tap Continue or try again.'}
+ finally{buttons.forEach(b=>b.disabled=false)}
+}
+$('form').onsubmit=e=>{e.preventDefault();verify(true)};
+$('#refresh').onclick=()=>verify(false);
+if(tg?.initData)verify(false);else $('main').textContent='Open this page from your Telegram invite.';
+</script>
+</html>

@@ -1,0 +1,94 @@
+services:
+  - type: web
+    name: cuppons-store-bot
+    runtime: python
+    autoDeployTrigger: commit
+    region: singapore   # Binance blocks US servers (451) - Singapore/Frankfurt work
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: BOT_NAME
+        value: Cuppons Store
+      - key: SUPPORT_USERNAME
+        sync: false
+      - key: MARKUP_PERCENT
+        value: "20"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: CUPPON_API_KEY
+        sync: false
+      - key: CUPPON_API_BASE
+        value: https://cupponhub.shop/reseller/api/
+      - key: DEPOSIT_INFO
+        sync: false
+      - key: CCPAYMENT_APP_ID
+        sync: false
+      - key: CCPAYMENT_APP_SECRET
+        sync: false
+      - key: DISPLAY_TZ             # time zone of the "Expires" time shown to users
+        value: Asia/Kolkata
+      - key: CCPAYMENT_USE_NOTIFY_URL
+        value: "0"
+      - key: CRYPTO_ORDER_MIN       # minutes the coin rate stays locked
+        value: "30"
+      - key: BINANCE_API_KEY
+        sync: false
+      - key: BINANCE_API_SECRET
+        sync: false
+      - key: BINANCE_PAY_ID
+        sync: false
+      - key: MIN_DEPOSIT
+        value: "5"
+      - key: MAX_DEPOSIT
+        value: "500"
+      - key: UPI_ID
+        sync: false
+      - key: UPI_PAYEE_NAME
+        sync: false
+      - key: UPI_WEBHOOK_SECRET
+        sync: false
+      - key: INR_PER_USD
+        value: "90"
+      - key: MIN_DEPOSIT_INR
+        value: "10"
+      - key: MAX_DEPOSIT_INR
+        value: "10000"
+      - key: UPI_EXPIRY_MIN
+        value: "15"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: ADMIN_WEB_PASSWORD
+        sync: false
+      - key: RAZORPAY_EXPIRY_MIN
+        value: "15"
+      # v56 website (served at "/"). Needs a public HTTPS URL (Render gives one). All optional:
+      - key: WEBSITE_ENABLED
+        value: "1"
+      - key: WEBSITE_URL            # only if you use a custom domain, e.g. https://shop.yourdomain.com
+        sync: false
+      - key: WEB_SECRET             # long random string (signs login cookies). Defaults to a hash of BOT_TOKEN
+        sync: false
+      - key: SMTP_HOST              # optional: email verification code at sign-up (e.g. smtp.gmail.com)
+        sync: false
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
