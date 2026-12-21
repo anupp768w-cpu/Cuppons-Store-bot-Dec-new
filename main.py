@@ -30,6 +30,7 @@ import payment_qr
 
 import config as C
 import stock
+import supplier_pricing as pricing
 import invites
 from aiogram.types import InlineKeyboardButton, ChatMemberUpdated
 import stock_admin
@@ -110,6 +111,10 @@ async def load_markups():
         fresh = await db.get_markups()
         MARKUPS.clear()
         MARKUPS.update(fresh)
+        try:
+            await pricing.load(db)
+        except Exception:
+            log.exception("Could not load fixed supplier prices")
         r = await db.get_setting("inr_per_usd")
         if r:
             RATE["inr"] = Decimal(r)
@@ -352,7 +357,7 @@ async def get_products(force=False) -> dict:
     try:
         own = await stock.catalog(db)
     except Exception:
-        if not C.CUPPON_API_KEY:
+        if force or not C.CUPPON_API_KEY:
             raise
         log.warning("Own inventory temporarily unavailable")
         own = {}
@@ -363,14 +368,18 @@ async def get_products(force=False) -> dict:
             _cache["ts"] = time.time()
             task = spawn(_refresh_products())
             await asyncio.wait({task}, timeout=1.5)
-        return {**_cache["data"], **own}
+        return stock.merge(_cache["data"], own)
     try:
         supplied = await _supplier_products(force)
     except Exception:
         if not own:
             raise
-        supplied = {} if force else _cache["data"]
-    return {**supplied, **own}
+        if force:
+            # Keep cached public links to available local stock usable during a supplier outage.
+            offline = {k: dict(v, stock=0) for k, v in _cache["data"].items()}
+            return {k: v for k, v in stock.merge(offline, own).items() if stock.local(stock.source(v)["key"])}
+        supplied = _cache["data"]
+    return stock.merge(supplied, own)
 
 
 async def _supplier_products(force=False) -> dict:
@@ -388,7 +397,7 @@ async def _supplier_products(force=False) -> dict:
 
 
 def unit_price(p) -> Decimal:
-    return markup(p["price"], p["key"])
+    return pricing.total(p, 1, markup)
 
 
 _SKIP_WORDS = {"api", "the", "new", "premium", "pro", "buy", "get"}
@@ -426,7 +435,8 @@ def qty_limit(p):
 
 
 def find_by_hash(prods: dict, h: str):
-    return next((p for p in prods.values() if pkh(p["key"]) == h), None)
+    return next((p for p in prods.values()
+                 if pkh(p["key"]) == h or any(pkh(k) == h for k in p.get("_aliases", ()))), None)
 
 
 _clean_warn = {"t": 0.0}
@@ -588,7 +598,7 @@ async def pending_info(user: dict, balance=None):
         return None
     if not p or p["stock"] <= 0 or qty < 1 or qty > qty_limit(p):
         return None
-    total = markup(p["price"] * qty, key)
+    total = pricing.total(p, qty, markup)
     bal = Decimal(str(balance if balance is not None else user.get("balance") or 0))
     return {"p": p, "qty": qty, "total": total, "short": max(Decimal(0), total - bal)}
 
@@ -919,7 +929,7 @@ def product_screen(p: dict, n: int, uid: int):
     ends = [(starts[i + 1] - 1) if i + 1 < len(starts) else mx for i in range(len(starts))]
     tiers = "\n".join(f"{a}–{e}: {up}" if e != a else f"{a}: {up}" for a, e in zip(starts, ends))
     text = S.render("product", C.BOT_NAME, brand=brand_tag(p), name=esc(nice(p["name"])), tiers=tiers, price=rs(unit_price(p)), usdt=usdt(unit_price(p)),
-                    stock=f"{p['stock']:,}", max=mx, qty=1, total=rs(markup(p["price"], key)))
+                    stock=f"{p['stock']:,}", max=mx, qty=1, total=rs(unit_price(p)))
 
     def nb(label, cbd, style="primary"):
         return btn(label, cbd, style, icon="none")
@@ -1009,7 +1019,7 @@ async def msg_custom_qty(m: Message, state: FSMContext, dbuser: dict):
         return await retry_prompt(m, state, _plain(S.render("qty_over", C.BOT_NAME, n=f"{p['stock']:,}")))
     if int(v) > p["max"]:
         return await retry_prompt(m, state, _plain(S.render("qty_max", C.BOT_NAME, n=p["max"])))
-    if Decimal(str(dbuser.get("balance") or 0)) < markup(p["price"] * int(v), key):
+    if Decimal(str(dbuser.get("balance") or 0)) < pricing.total(p, int(v), markup):
         await remember_pending(m.from_user.id, p, int(v))
     t, k = await order_review(dbuser, p, int(v))
     await answer_in(m, state, t, k)
@@ -1079,7 +1089,7 @@ _quotes = {}
 
 def checkout_terms(p: dict) -> str:
     """Show store descriptions as plain text alongside any formatted admin guide."""
-    guide = HOWTO.get(p["key"]) or ""
+    guide = HOWTO.get(stock.source(p)["key"]) or HOWTO.get(p["key"]) or ""
     desc = ((p.get("raw") or {}).get("description") or "").strip() if p.get("own") else ""
     if not desc or desc == _plain(guide):
         return guide
@@ -1104,7 +1114,7 @@ async def order_review(user, p, qty):
     if user.get("bonus_credit") and "invite_short" in user and not checkout_terms(p):
         try:
             quote = await db._req("POST", "/rpc/invite_credit_quote", body={
-                "p_uid": user["tg_id"], "p_charge": markup(p["price"] * qty, p["key"]), "p_key": p["key"]})
+                "p_uid": user["tg_id"], "p_charge": pricing.total(p, qty, markup), "p_key": stock.source(p)["key"]})
             used = Decimal(str(quote["credit"]))
         except Exception:
             log.warning("Referral estimate temporarily unavailable")
@@ -1114,7 +1124,7 @@ async def order_review(user, p, qty):
 def confirm_view(user: dict, p: dict, qty: int, used=Decimal(0)):
     if checkout_terms(p):
         return terms_view(p, qty, user["tg_id"])
-    est = markup(p["price"] * qty, p["key"])
+    est = pricing.total(p, qty, markup)
     bal = Decimal(user["balance"])
     back = nav(f"pq:{p['key']}:{qty}")
     v = dict(brand=brand_tag(p), name=esc(nice(p["name"])), qty=qty, total=both(est), balance=rs(bal, up=False))
@@ -1141,7 +1151,7 @@ async def cb_qty(cb: CallbackQuery, dbuser: dict, state: FSMContext):
     if not p or qty < 1 or qty > qty_limit(p):
         await show(cb, S.render("stock_changed", C.BOT_NAME), kb([sb("stock_changed", "shop", "shop", "primary")], nav()), KEEP)
         return
-    if Decimal(str(dbuser.get("balance") or 0)) < markup(p["price"] * qty, key):
+    if Decimal(str(dbuser.get("balance") or 0)) < pricing.total(p, qty, markup):
         await remember_pending(cb.from_user.id, p, qty)
     t, k = await order_review(dbuser, p, qty)
     await show(cb, t, k, KEEP)
@@ -1153,7 +1163,7 @@ RULE = "━━━━━━━━━━━━━━━"
 def terms_view(p: dict, qty: int, uid: int):
     """Terms of Service screen shown after the quantity is chosen and before paying."""
     key = p["key"]
-    est = markup(p["price"] * qty, key)
+    est = pricing.total(p, qty, markup)
     text = (f"\U0001F4CB <b>Terms of Service</b>\n\n{RULE}\n{checkout_terms(p)}\n{RULE}\n\n"
             f"<blockquote>{brand_tag(p)} {esc(nice(p['name']))} × {qty}\nTotal  <b>{both(est)}</b></blockquote>\n"
             "Tap <b>I Agree — Pay Now</b> to confirm.")
@@ -1270,7 +1280,9 @@ async def cb_buy(cb: CallbackQuery, dbuser: dict):
             await show(cb, S.render("stock_changed", C.BOT_NAME), back_to_shop("stock_changed"), KEEP)
             return
 
-        held = markup(p["price"] * qty, key)
+        source_key = stock.source(p)["key"]
+        fixed = key in pricing.FIXED
+        held = pricing.total(p, qty, markup)
         if held != quoted or held <= 0 or terms != checkout_terms(p):
             _quotes.pop(token, None)
             return await show(cb, "Price or terms changed. Review the product before paying.",
@@ -1280,7 +1292,7 @@ async def cb_buy(cb: CallbackQuery, dbuser: dict):
         order_id = f"CH{datetime.now(timezone.utc):%y%m%d}{uuid.uuid4().hex[:12].upper()}"
         idem = "bot-" + token
         try:
-            if stock.local(key):
+            if stock.local(source_key):
                 settled = await stock.buy(db, uid, p, qty, order_id, idem)
                 if not settled["changed"]:
                     return await show(cb, "Already submitted. Check My Orders.", kb(nav("ord:0")), KEEP)
@@ -1303,7 +1315,7 @@ async def cb_buy(cb: CallbackQuery, dbuser: dict):
             log.exception("reservation uncertain")
             return await show(cb, "Check My Orders before retrying.", kb(nav("ord:0")), KEEP)
 
-        if not stock.local(key):
+        if not stock.local(source_key):
             async def review(reason):
                 with suppress(Exception):
                     await db.settle(order_id, "review", error=reason)
@@ -1315,7 +1327,7 @@ async def cb_buy(cb: CallbackQuery, dbuser: dict):
                 await show(cb, S.render("order_processing", C.BOT_NAME), None, KEEP)
             try:
                 o, items, cost = delivery(await api.purchase(key, qty, idem), qty)
-                charged = min(markup(cost, key), held)
+                charged = held if fixed else min(markup(cost, key), held)
             except APIError as e:
                 if uncertain(e.status):
                     return await review(f"Supplier HTTP {e.status}")
@@ -1355,7 +1367,7 @@ async def cb_buy(cb: CallbackQuery, dbuser: dict):
         spawn(celebrate(cb.bot, uid, "party"))  # big animated premium emoji, gone after a few seconds
         spawn(feed.purchase(cb.from_user.first_name or cb.from_user.username or "User", p, qty, charged))  # group feed: "New Purchase!"
         try:
-            await deliver(cb.bot, uid, order_id, p["name"], items, key=key, terms=terms)
+            await deliver(cb.bot, uid, order_id, p["name"], items, key=source_key, terms=terms)
         except Exception:
             log.exception("deliver failed")
             await cb.bot.send_message(uid, f"{E('warning')} Delivery message failed. Open Orders to get your items.")
@@ -4436,8 +4448,7 @@ async def cmd_setmarkup(m: Message, command: CommandObject):
         return await m.answer("Usage: /setmarkup &lt;product_key&gt; &lt;percent&gt;\nExample: /setmarkup gemini_link 35")
     if stock.local(parts[0]):
         return await m.answer("Set the fixed selling price in /stock.")
-    await db.set_markup(parts[0], pct)
-    await load_markups()
+    await pricing.save(db, MARKUPS, parts[0], "percent", pct)
     await m.answer(f"Markup for <code>{esc(parts[0])}</code> = <b>{pct.normalize():f}%</b>")
 
 
@@ -4445,8 +4456,7 @@ async def cmd_setmarkup(m: Message, command: CommandObject):
 async def cmd_delmarkup(m: Message, command: CommandObject):
     if not is_admin(m.from_user.id) or not command.args:
         return
-    await db.del_markup(command.args.strip())
-    await load_markups()
+    await pricing.save(db, MARKUPS, command.args.strip(), "reset")
     await m.answer(f"Reset to default ({C.MARKUP_PERCENT.normalize():f}%).")
 
 
@@ -4457,9 +4467,9 @@ async def cmd_markups(m: Message):
     lines = [f"Default: <b>{C.MARKUP_PERCENT.normalize():f}%</b>"]
     try:
         prods = await get_products()
-        lines += [f"• <code>{esc(k)}</code> ({esc(nice(p['name']))}): <b>{MARKUPS.get(k, C.MARKUP_PERCENT).normalize():f}%</b>" for k, p in prods.items() if not stock.local(k)]
+        lines += [f"• <code>{esc(k)}</code> ({esc(nice(p['name']))}): <b>{pricing.label(k, MARKUPS, C.MARKUP_PERCENT)}</b>" for k, p in prods.items() if not stock.local(k)]
     except Exception:
-        lines += [f"• <code>{esc(k)}</code>: <b>{v.normalize():f}%</b>" for k, v in MARKUPS.items()]
+        lines += [f"• <code>{esc(k)}</code>: <b>{pricing.label(k, MARKUPS, C.MARKUP_PERCENT)}</b>" for k in MARKUPS.keys() | pricing.FIXED.keys()]
     await m.answer("<b>Markups</b>\n" + "\n".join(lines))
 
 
@@ -4526,7 +4536,7 @@ async def run_alerts(bot: Bot):
         st, first = {}, True
     now, events, changed = time.time(), [], first
     for key, p in prods.items():
-        if stock.local(key):
+        if stock.local(stock.source(p)["key"]):
             continue  # transactional stock alerts have their own queue
         price, in_stock = unit_price(p), 1 if p["stock"] > 0 else 0
         cur = st.get(key)

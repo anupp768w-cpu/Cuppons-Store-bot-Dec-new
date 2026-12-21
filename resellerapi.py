@@ -40,6 +40,7 @@ from aiohttp import web
 
 import config as C
 import stock
+import supplier_pricing as pricing
 import theme as T
 from cupponhub import delivery, uncertain, APIError, APIUncertain
 from db import DBError
@@ -91,19 +92,20 @@ def base_url() -> str:
 
 
 # ───────────────────────── pricing ─────────────────────────
-def price_from_cost(cost, key: str | None) -> Decimal:
+def price_from_cost(cost, key: str | None, qty=1, *, fixed=None) -> Decimal:
     """API price for a supplier cost: bot price (with markup) minus the API discount, never below cost (+ min margin)."""
     cost = Decimal(cost)
-    retail = ctx.markup(cost, key)
+    retail = fixed * qty if fixed is not None else ctx.markup(cost, key)
     price = (retail * (Decimal(100) - C.API_DISCOUNT) / 100).quantize(SIX, rounding=ROUND_UP)
     floor = (cost * (1 + C.API_MIN_MARGIN / 100)).quantize(SIX, rounding=ROUND_UP)
     return max(price, floor)
 
 
 def total_for(p: dict, qty: int) -> Decimal:
+    p = stock.source(p)
     if stock.local(p["key"]):
         return p["price"] * qty
-    return price_from_cost(p["price"] * qty, p["key"])
+    return price_from_cost(p["price"] * qty, p["key"], qty, fixed=pricing.FIXED.get(p["key"]))
 
 
 def product_json(p: dict) -> dict:
@@ -268,7 +270,8 @@ async def op_purchase(uid: int, body: dict, idem_header: str | None) -> tuple[in
         old = await ctx.db._req("GET", "/orders", params={"idem_key": f"eq.{idem}"})
         if old:
             row = old[0]
-            if row["tg_id"] != uid or row["product_key"] != key or row["quantity"] != qty:
+            if (row["tg_id"] != uid or row["quantity"] != qty
+                    or not await stock.same_product(row, key, ctx.get_products)):
                 raise ApiError(409, "client_ref_in_use", "This client_ref belongs to a different order.")
             code = 200 if row["status"] in ("completed", "failed") else 202
             return code, {"ok": True, "idempotent_replay": True, "order": order_json(row)}
@@ -287,6 +290,7 @@ async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tu
         p = await stock.lookup(ctx.db, ctx.get_products, key)
     except Exception:
         raise ApiError(503, "supplier_unavailable", "The catalog is temporarily unavailable. Try again shortly.", {"Retry-After": "30"})
+    p = stock.for_reseller(p)
     if not stock.visible_to_api(p):
         raise ApiError(404, "product_not_found", f"No product with key '{key}'.")
     if p["stock"] <= 0:
@@ -296,11 +300,13 @@ async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tu
     if qty > p["stock"]:
         raise ApiError(409, "insufficient_stock", f"Only {p['stock']} in stock.", stock=p["stock"])
 
+    source_key = stock.source(p)["key"]
+    fixed = pricing.FIXED.get(key)
     held = total_for(p, qty)
     order_id = f"AP{datetime.now(timezone.utc):%y%m%d}{uuid.uuid4().hex[:12].upper()}"
     idem_key = idem or f"api-{order_id}"
     try:
-        if stock.local(key):
+        if stock.local(source_key):
             settled = await stock.buy(ctx.db, uid, p, qty, order_id, idem_key, api=True)
             if not settled["changed"]:
                 return 200, {"ok": True, "idempotent_replay": True, "order": order_json(settled["order"])}
@@ -316,7 +322,7 @@ async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tu
         if "ref_conflict" in str(e):
             raise ApiError(409, "client_ref_in_use", "Reference already used for a different order.")
         raise ApiError(503, "reservation_unknown", "Check orders before retrying with the same client_ref.")
-    if not stock.local(key):
+    if not stock.local(source_key):
         if not reservation["created"]:
             row = reservation["order"]
             return (200 if row["status"] in ("completed", "failed") else 202), {
@@ -330,7 +336,7 @@ async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tu
 
         try:
             o, items, cost = delivery(await ctx.supplier.purchase(key, qty, idem_key), qty)
-            charged = min(price_from_cost(cost, key), held)
+            charged = min(price_from_cost(cost, key, qty, fixed=fixed), held)
         except APIError as e:
             if uncertain(e.status):
                 return await review("Supplier outcome uncertain")
@@ -428,7 +434,7 @@ async def h_balance(request):
 
 async def h_products(request):
     try:
-        prods = [p for p in (await ctx.get_products()).values() if stock.visible_to_api(p)]
+        prods = [stock.for_reseller(p) for p in (await ctx.get_products()).values() if stock.visible_to_api(p)]
     except Exception:
         raise ApiError(503, "supplier_unavailable", "The catalog is temporarily unavailable. Try again shortly.", {"Retry-After": "30"})
     q = request.query
@@ -449,6 +455,7 @@ async def h_product(request):
         p = await stock.lookup(ctx.db, ctx.get_products, key, force=False)
     except Exception:
         raise ApiError(503, "supplier_unavailable", "The catalog is temporarily unavailable. Try again shortly.", {"Retry-After": "30"})
+    p = stock.for_reseller(p)
     if not stock.visible_to_api(p):
         raise ApiError(404, "product_not_found", f"No product with key '{key}'.")
     return _json({"ok": True, "product": product_json(p)})

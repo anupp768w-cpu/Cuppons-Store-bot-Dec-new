@@ -82,7 +82,7 @@ def editor(p):
     text = ("<b>Edit product</b>" if p else "<b>Add product · Draft</b>")
     text += ("\nSend one line in this order\n"
              "<code>Name | Category | Price | Cost | Max | Low</code>\n"
-             "Prices are per unit in USDT. Max is 1–100 per order. Low is your alert threshold."
+             "Match the full API product name to sell your stock first. Prices are per unit in USDT. Max is 1–100 per order. Low is your alert threshold."
              " Add an optional description on the next line. Buyers see it in Terms of Service after choosing a quantity.\n\n")
     if not p:
         return text + "<pre>Design Pass | Software | 4.99 | 2 | 5 | 3\nValid for 30 days</pre>"

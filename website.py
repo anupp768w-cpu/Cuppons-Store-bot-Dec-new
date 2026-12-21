@@ -41,6 +41,7 @@ from bestsellers import Bestsellers
 import config as C
 from cryptopay import payment_link
 import stock
+import supplier_pricing as pricing
 import payment_qr
 import theme as T
 from cupponhub import delivery, APIError
@@ -371,7 +372,7 @@ async def _tg_user(u: dict) -> dict:
 
 # ───────────────────────── catalog ─────────────────────────
 def _pub(p: dict) -> dict:
-    unit = ctx.markup(p["price"], p["key"])
+    unit = pricing.total(p, 1, ctx.markup)
     raw = p.get("raw") or {}
     desc = next(
         (
@@ -942,7 +943,8 @@ async def h_buy(request):
     async with lock:
         old = await ctx.db._req("GET", "/orders", params={"idem_key": f"eq.{idem}"})
         if old:
-            if (old[0]["tg_id"], old[0]["product_key"], old[0]["quantity"]) != (uid, key, qty):
+            if (old[0]["tg_id"] != uid or old[0]["quantity"] != qty
+                    or not await stock.same_product(old[0], key, ctx.get_products)):
                 raise WErr(409, "This checkout reference belongs to a different order.")
             return await _receipt(uid, old[0])
         if C.MAINTENANCE and not ctx.is_admin(uid):
@@ -975,7 +977,9 @@ async def _buy_locked(me, key, qty, idem, quoted):
         raise WErr(503, "The catalog is temporarily unavailable. Please try again shortly.")
     if not p or p["stock"] <= 0 or qty > ctx.qty_limit(p):
         raise WErr(409, "Stock changed. Review the quantity in your cart.", refresh=True)
-    unit = ctx.markup(p["price"], key)
+    source_key = stock.source(p)["key"]
+    fixed = key in pricing.FIXED
+    unit = pricing.total(p, 1, ctx.markup)
     if (
         unit <= 0
         or not isinstance(quoted, (str, int, float))
@@ -983,10 +987,10 @@ async def _buy_locked(me, key, qty, idem, quoted):
         or Decimal(str(quoted)) != unit
     ):
         raise WErr(409, "The price changed. Review the updated cart before paying.", refresh=True)
-    held = ctx.markup(p["price"] * qty, key)
+    held = pricing.total(p, qty, ctx.markup)
     oid = f"WB{datetime.now(timezone.utc):%y%m%d}{uuid.uuid4().hex[:12].upper()}"
     try:
-        if stock.local(key):
+        if stock.local(source_key):
             finished = await stock.buy(ctx.db, uid, p, qty, oid, idem)
             if not finished["changed"]:
                 return await _receipt(uid, finished["order"])
@@ -1016,14 +1020,14 @@ async def _buy_locked(me, key, qty, idem, quoted):
                 need_inr=_num(_inr(held)),
             )
         raise
-    if not stock.local(key):
+    if not stock.local(source_key):
         row = reservation["order"]
         if not reservation["created"]:
             return await _receipt(uid, row)
         try:
             result = await ctx.supplier.purchase(key, qty, idem)
             order, items, cost = delivery(result, qty)
-            charged = min(ctx.markup(cost, key), held)
+            charged = held if fixed else min(ctx.markup(cost, key), held)
         except APIError as e:
             if e.status >= 500 or 0 < e.status < 400 or e.status == 408:
                 return await _flag_order(row, f"Supplier HTTP {e.status}")
@@ -1067,7 +1071,7 @@ async def _buy_locked(me, key, qty, idem, quoted):
 
         async def _tg():
             with suppress(Exception):
-                await ctx.deliver(ctx.bot, uid, oid, p["name"], items, key=p["key"])
+                await ctx.deliver(ctx.bot, uid, oid, p["name"], items, key=source_key)
 
         ctx.spawn(_tg())
     return await _receipt(uid, finished["order"], finished["balance"])

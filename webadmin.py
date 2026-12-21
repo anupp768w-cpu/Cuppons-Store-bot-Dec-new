@@ -24,6 +24,8 @@ from aiohttp import web
 import config as C
 import admin_deposits as D
 import stock
+from theme import category_of
+import supplier_pricing as pricing
 import screens as S
 from db import DBError, SEGMENT_LABELS
 from fmt import credit_usdt, RATE, both, inr_only, money, rs, usdt
@@ -332,6 +334,19 @@ dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12
 .ledger td .person{gap:8px}.ledger small{overflow-wrap:anywhere}
 .dep-caption{margin-top:18px}.dep-caption span{font-size:11px}
 }
+.price-item{margin-top:14px;overflow-wrap:anywhere}
+.price-item[hidden]{display:none}.price-item .person{min-width:0;white-space:normal}
+.price-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;background:var(--raise);padding:14px;border-radius:12px;margin:16px 0 12px;font-size:12px;color:var(--mu)}
+.price-metrics b{display:block;color:var(--ink);font-size:14px;margin-top:4px}
+.price-source{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.price-form{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.price-form input,.price-form select{width:150px;min-width:0}
+#price-search{width:100%}
+@media(max-width:720px),(min-width:861px) and (max-width:1020px){
+.price-form,.price-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.price-form input,.price-form select{width:100%;padding-inline:7px}
+.price-form .btn:only-of-type{grid-column:1/-1}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
@@ -340,6 +355,12 @@ UI_JS = """<script>(function(){var b=document.body;
 var m=document.getElementById('menu');if(m)m.addEventListener('click',function(){b.classList.toggle('nav-open')});
 document.addEventListener('keydown',function(ev){if(ev.key==='Escape')b.classList.remove('nav-open')});
 var t=document.getElementById('theme');if(t)t.addEventListener('click',function(){var d=document.documentElement,n=d.getAttribute('data-theme')==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{localStorage.setItem('adm-theme',n)}catch(e){}});
+var search=document.getElementById('price-search');
+if(search)search.oninput=function(){
+var q=search.value.trim().toLowerCase(),found=false;
+document.querySelectorAll('.price-item').forEach(function(card){
+card.hidden=!card.querySelector('.person').textContent.toLowerCase().includes(q);if(!card.hidden)found=true});
+document.getElementById('price-empty').hidden=found};
 var finder=document.getElementById('finder'), receipt=document.getElementById('receipt');
 function find(){if(!document.querySelector('dialog[open]')){finder.showModal();finder.querySelector('input').focus()}}
 document.getElementById('find').onclick=find;
@@ -855,15 +876,32 @@ def inventory_form(x, p):
             + f'<h2>Product details</h2><div class="two">{fields}</div>'
             '<label class="k" style="display:block;margin-top:16px">Description'
             f'<textarea name="description" rows="4" maxlength="400" style="width:100%;margin-top:6px">{e(p["description"])}</textarea></label>'
-            '<p class="d">Customers pay the fixed selling price. Cost is private and used for profit and referral calculations.</p>'
+            '<p class="d">Your selling price applies to your stock. Match the full API name to share one listing. Cost is private.</p>'
             f'<button class="btn">{"Save changes" if key else "Create draft"}</button></form>')
 
 
-async def r_inventory(x, key):
+async def r_inventory(x, key, supplier=""):
     url = x.p + "/inventory"
     back = f'<a class="btn g" href="{url}">All products</a>'
     if key == "new":
-        return head("Add product", "Create a draft and add stock before publishing.", back) + inventory_form(x, stock.DEFAULTS)
+        defaults = stock.DEFAULTS
+        if supplier and not stock.local(supplier):
+            catalog = await x.get_products()
+            listing = catalog.get(supplier)
+            if not listing:
+                raise stock.StockError("API product unavailable. Refresh Pricing and try again.")
+            api = listing.get("_supplier", listing)
+            name = stock.match_name(api["name"])
+            if sum(not stock.local(k) and stock.match_name(v["name"]) == name for k, v in catalog.items()) > 1:
+                raise stock.StockError("Multiple API products have this name. Automatic matching is disabled for them.")
+            if len(api["name"]) > 80:
+                raise stock.StockError("This API name exceeds the 80-character limit for My products.")
+            for row in await stock.listings(x.db, admin=True):
+                if stock.match_name(row["name"]) == name:
+                    raise web.HTTPFound(f'{url}?key={row["key"]}#stock-import')
+            defaults = dict(defaults, name=api["name"], category=category_of(api),
+                            price=format(pricing.total(api, 1, x.markup), "f"))
+        return head("Add product", "Publish a matching name to sell your stock before API stock.", back) + inventory_form(x, defaults)
     if key and not stock.KEY.fullmatch(key):
         raise stock.StockError("Choose a product from My products.")
     products = await stock.listings(x.db, key or None, admin=True)
@@ -880,7 +918,7 @@ async def r_inventory(x, key):
             rows.append([person(p["name"], e(p["category"])), f'<span class="pill {tone}">{label}</span>',
                          e(p["price"]), p["available"], p["sold"], "On" if p["reseller"] else "Off",
                          f'<a class="btn g s" href="{url}?key={p["key"]}">Manage</a>'])
-        return (head("My products", "Manage digital stock for instant delivery.",
+        return (head("My products", "A matching API name shares one listing. Your published stock sells first.",
                      f'<a class="btn" href="{url}?key=new">+ Add product</a>')
                 + f'<div class="grid">{cards}</div><h2>Inventory</h2>'
                 + inventory_table(["Product", "Status", "USDT", "Available", "Sold", "Reseller API", ""], rows,
@@ -916,27 +954,53 @@ async def r_pricing(x):
         prods = await x.get_products()
     except Exception:
         prods = {}
-    rows = []
-    for p in sorted(prods.values(), key=lambda p: p["name"].lower()):
+    cards = []
+    for p in sorted(prods.values(), key=lambda p: p["name"].casefold()):
         k = p["key"]
         if stock.local(k):
             continue
+        api = p.get("_supplier", p)
+        fixed = pricing.FIXED.get(k)
         pct = x.MARKUPS.get(k)
-        eff = x.markup(p["price"], k)
-        rows.append([person(p["name"], f'<code style="font-size:11px">{e(k)}</code>', p["name"]), "$" + money(p["price"]),
-                     (f'<span class="pill info nodot">{pct.normalize():f}%</span>' if pct is not None else f'<span class="mu">Default · {C.MARKUP_PERCENT.normalize():f}%</span>'),
-                     f"<b>{rs(eff)}</b>", p["stock"],
-                     f'<form method="post" action="{x.p}/pricing/product" class="row" style="margin:0;flex-wrap:nowrap">{hidden(x.csrf, key=k)}'
-                     f'<input name="pct" type="number" step="0.01" min="0" style="width:92px;min-height:32px" placeholder="Markup %" required><button class="btn s">Save</button>'
-                     + (f'<button class="btn g s" formaction="{x.p}/pricing/product/del" formnovalidate>Reset</button>' if pct is not None else "") + "</form>"])
+        sell = pricing.total(api, 1, x.markup)
+        mode = pricing.label(k, x.MARKUPS, C.MARKUP_PERCENT)
+        if fixed is None and pct is None:
+            mode = "Default · " + mode
+        own = sum(r["stock"] for r in p.get("_private", []))
+        if own:
+            note = f'<span class="pill ok">Your stock first</span> {own} available · Current price {credit_usdt(p["price"])}'
+            link = f'{x.p}/inventory?key={stock.source(p)["key"]}#stock-import'
+        else:
+            note = '<span class="pill info">API stock</span>'
+            link = f'{x.p}/inventory?key=new&amp;' + e(urlencode({"supplier": k}))
+        if sell < api["price"]:
+            note += ' <span class="pill bad">API price below cost</span>'
+        reset = ('<button class="btn g" formaction="'+x.p+'/pricing/product/del" formnovalidate>Reset</button>'
+                 if fixed is not None or pct is not None else "")
+        cards.append(
+            f'<article class="panel price-item"><div class="dep-switch">'
+            f'{person(api["name"], e(k), k)}<a href="{link}" class="btn g s">Add my stock</a></div>'
+            f'<div class="price-metrics"><div>API cost<b>{credit_usdt(api["price"])}</b></div>'
+            f'<div>API sell price<b>{credit_usdt(sell)}</b>{e(inr_only(sell))}</div>'
+            f'<div>Pricing rule<b>{e(mode)}</b></div><div>API stock<b>{api["stock"]:,}</b></div></div>'
+            f'<div class="price-source">{note}</div>'
+            f'<form method="post" action="{x.p}/pricing/product" class="price-form">{hidden(x.csrf, key=k)}'
+            f'<select aria-label="Price type" name="mode"><option value="percent">Markup %</option>'
+            f'<option value="fixed"{" selected" if fixed is not None else ""}>Fixed USDT</option></select>'
+            '<input name="value" aria-label="New value" type="number" inputmode="decimal" step="0.000001" min="0" placeholder="New value" required>'
+            f'<button class="btn">Save</button>{reset}</form></article>')
     top = (f'<div class="two"><div class="card"><div class="k">Exchange rate</div><form method="post" action="{x.p}/pricing/rate" class="row">{hidden(x.csrf)}'
            f'<input name="rate" type="number" step="0.01" min="1" value="{RATE["inr"].normalize():f}"><span class="mu">₹ per $1</span><button class="btn">Save rate</button></form>'
            f'<div class="d">Used for every ₹ price and for UPI conversion.</div></div>'
            f'<div class="card"><div class="k">Default markup</div><form method="post" action="{x.p}/pricing/markup" class="row">{hidden(x.csrf)}'
            f'<input name="pct" type="number" step="0.01" min="0" value="{C.MARKUP_PERCENT.normalize():f}"><span class="mu">%</span><button class="btn">Save markup</button></form>'
-           f'<div class="d">Applies to supplier products without a custom markup.</div></div></div>')
-    return (head("Pricing", "Sell price = supplier price × (1 + markup).") + top + "<h2>Products</h2>"
-            + table(["Product", "Supplier price", "Markup", "Sell price", "Stock", "Set markup"], rows, "Catalog unavailable. The supplier API did not respond."))
+           f'<div class="d">Applies to API products without an individual price rule.</div></div></div>')
+    listing = ("".join(cards) if cards else '<div class="panel empty">No API products available.</div>')
+    return (head("Pricing", "Set a markup or a fixed price per unit in USDT. Fixed prices stay the same when API costs change.")
+            + top + '<h2>API products</h2>'
+            + '<p class="mu">Published stock with the same name sells first at the My products price. API pricing applies once it runs out.</p>'
+            + '<input type="search" id="price-search" aria-label="Find an API product" placeholder="Search by product name or key">'
+            + '<p id="price-empty" hidden>No matching API products.</p>' + listing)
 
 
 async def r_settings(x):
@@ -1347,7 +1411,7 @@ def setup(app: web.Application, ctx):
     async def h_inventory(request, x, form):
         key = request.query.get("key", "")
         try:
-            body = await r_inventory(x, key)
+            body = await r_inventory(x, key, request.query.get("supplier", ""))
         except stock.StockError as exc:
             body = head("My products", e(exc))
         return render(request, x, "My products", body, "inventory")
@@ -1412,23 +1476,30 @@ def setup(app: web.Application, ctx):
         flash_redirect("/pricing", f"Default markup {r.normalize():f}%")
 
     async def p_prod(request, x, form):
-        r = parse_dec(form.get("pct"))
         key = form.get("key", "")
+        mode = form.get("mode", "percent")
         if stock.local(key):
             flash_redirect("/inventory", "Edit the fixed price in My products.", False)
-        if r is None or not key:
-            flash_redirect("/pricing", "Enter a valid percentage.", False)
-        await x.db.set_markup(key, r)
-        x.MARKUPS[key] = r
-        await x.db.audit("web", "markup", key, f"{r}%")
-        flash_redirect("/pricing", f"{key}: {r.normalize():f}%")
+        raw = form.get("value", form.get("pct", "")).strip()
+        if mode not in ("percent", "fixed") or not key:
+            flash_redirect("/pricing", "Choose a product and price type.", False)
+        if mode == "fixed":
+            if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,6})?", raw) or Decimal(raw) <= 0:
+                flash_redirect("/pricing", "Enter a positive unit price in USDT with up to 6 decimals.", False)
+        elif not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,2})?", raw):
+            flash_redirect("/pricing", "Enter a markup of 0–999999.99% with up to 2 decimals.", False)
+        await pricing.save(x.db, x.MARKUPS, key, mode, Decimal(raw))
+        label = pricing.label(key, x.MARKUPS, C.MARKUP_PERCENT)
+        await x.db.audit("web", "fixed_price" if mode == "fixed" else "markup", key, label)
+        flash_redirect("/pricing", f"{key} · {label}")
 
     async def p_prod_del(request, x, form):
         key = form.get("key", "")
-        await x.db.del_markup(key)
-        x.MARKUPS.pop(key, None)
+        if not key or stock.local(key):
+            flash_redirect("/pricing", "Choose a supplier product.", False)
+        await pricing.save(x.db, x.MARKUPS, key, "reset")
         await x.db.audit("web", "markup_reset", key)
-        flash_redirect("/pricing", f"{key}: back to default")
+        flash_redirect("/pricing", f"{key} · back to default")
 
     async def p_settings(request, x, form):
         msg, ok = await act_settings(x, form)
