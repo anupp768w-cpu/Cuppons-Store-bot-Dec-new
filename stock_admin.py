@@ -206,9 +206,11 @@ def make_router(db, is_admin, show, ask, retry_prompt, answer_in):
     return router
 
 
-async def dispatch(event, bot, db, notify, broadcast):
+async def dispatch(event, bot, db, notify, broadcast, *, get_suppliers=None):
     key, kind = event["key"], event["kind"]
-    p = (await stock.catalog(db, key)).get(key)
+    public_alert = kind not in ("low", "out") and get_suppliers is not None
+    private = await stock.catalog(db, None if public_alert else key)
+    p = private.get(key)
     if not p:
         return
     count = p["stock"]
@@ -221,6 +223,28 @@ async def dispatch(event, bot, db, notify, broadcast):
     if not count:
         return
     added = min(count, event["added"])
+    if public_alert:
+        try:
+            suppliers = await get_suppliers()
+        except Exception:
+            # A cold cache plus an unavailable API cannot establish a first launch.
+            log.warning("Supplier catalog unavailable for inventory alert")
+            suppliers = {}
+            if kind == "new":
+                kind = "stock"
+        catalog = stock.merge(suppliers, private)
+        listing = next((item for item in catalog.values() if key in item.get("_aliases", ())), None)
+        if listing:
+            if kind == "price" and stock.source(listing)["key"] != key:
+                return  # A later batch's price isn't the current selling price.
+            p = listing
+            count = listing["stock"]
+            if kind in ("new", "restock"):
+                kind = "restock" if count == added else "stock"
+        elif kind == "new" and any(stock.match_name(row["name"]) == stock.match_name(p["name"])
+                                   for row in suppliers.values()):
+            # Ambiguous supplier names are kept separate, without a new-product claim.
+            kind = "stock"
     if kind == "price":
         old, new = Decimal(str(event["old_price"])), p["price"]
         if C.ALERT_PRICE and old > new:
@@ -237,7 +261,7 @@ async def dispatch(event, bot, db, notify, broadcast):
         await broadcast(bot, "alert_stock", p, added=f"{added:,}", total=f"{count:,}")
 
 
-async def watch(bot, db, notify, broadcast, price_cooldown, min_drop):
+async def watch(bot, db, notify, broadcast, price_cooldown, min_drop, *, get_suppliers=None):
     while True:
         wait = 10
         try:
@@ -245,7 +269,7 @@ async def watch(bot, db, notify, broadcast, price_cooldown, min_drop):
                                     p_cooldown=max(0, int(C.ALERT_STOCK_COOLDOWN * 60)),
                                     p_price_cooldown=price_cooldown, p_drop=min_drop)
             if event:
-                await dispatch(event, bot, db, notify, broadcast)
+                await dispatch(event, bot, db, notify, broadcast, get_suppliers=get_suppliers)
                 await stock.rpc(db, "ack", p_lease=event["lease"])
                 wait = 1
         except Exception as exc:

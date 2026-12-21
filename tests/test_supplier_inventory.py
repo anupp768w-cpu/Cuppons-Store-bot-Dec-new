@@ -12,6 +12,7 @@ import demo
 import main
 import resellerapi as ra
 import stock
+import stock_admin
 import supplier_pricing as pricing
 import webadmin as admin
 import website as site
@@ -51,6 +52,68 @@ class SharedStock(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ra.total_for(opted, 2), Decimal("3"))
         for qty in (0, 2):
             self.assertEqual(main.find_by_hash({KEY: listing(stock=qty)}, main.pkh(LOCAL))["key"], KEY)
+
+    def test_category_stays_with_listing_but_terms_follow_delivery(self):
+        own = dict(OWN, raw={"category": "My products", "description": "Private terms"}, reseller=True)
+        for raw in ({"category": "Premium Plans"}, {"category_name": {"title": "Original Brand"}}, {}):
+            api = dict(API, raw=raw)
+            original = {KEY: api}
+            for left in (2, 0, 1):
+                merged = stock.merge(original, {LOCAL: dict(own, stock=left)})
+                p = merged[KEY]
+                self.assertEqual(list(main.groups(merged)), list(main.groups(original)))
+                self.assertEqual(main.T.category_of(stock.for_reseller(p)), main.T.category_of(api))
+                with patch.multiple(site.ctx, markup=main.markup, qty_limit=main.qty_limit):
+                    self.assertEqual(site._pub(p)["category"], site._pub(api)["category"])
+                    self.assertEqual(site._pub(p)["desc"], "Private terms" if left else "")
+                self.assertEqual(main.checkout_terms(p), "Private terms" if left else "")
+
+    async def test_first_private_publish_is_stock_update_for_existing_api_product(self):
+        suppliers = AsyncMock()
+        for available, expected in ((8, "alert_stock"), (0, "alert_restock")):
+            suppliers.return_value = {KEY: dict(API, stock=available)}
+            broadcast = AsyncMock()
+            with patch.object(stock, "catalog", AsyncMock(return_value={LOCAL: OWN})), \
+                    patch.object(stock_admin.feed, "_on", return_value=True), \
+                    patch.object(stock_admin.feed, "post") as post, \
+                    patch.object(stock_admin.feed, "buy_button", AsyncMock()) as button:
+                await stock_admin.dispatch(dict(kind="new", key=LOCAL, added=2), None, None,
+                                           AsyncMock(), broadcast, get_suppliers=suppliers)
+                broadcast.assert_awaited_once()
+                _, kind, p = broadcast.await_args.args
+                self.assertEqual(kind, expected)
+                self.assertEqual((p["key"], p["stock"], main.unit_price(p)), (KEY, available+2, OWN["price"]))
+                if available:
+                    self.assertEqual(broadcast.await_args.kwargs, {"added": "2", "total": "10"})
+                post.assert_called_once()
+                button.assert_awaited_once_with(p)
+                self.assertIn("Stock Added!", post.call_args.args[0])
+                self.assertIn(f"+2 added · <b>{available+2}</b>", post.call_args.args[0])
+
+    async def test_only_genuinely_new_product_gets_launch_alert(self):
+        with patch.object(stock, "catalog", AsyncMock(return_value={LOCAL: OWN})), \
+                patch.object(stock_admin.feed, "_on", return_value=False):
+            for suppliers, expected in (
+                    (AsyncMock(return_value={KEY: dict(API, name="Unrelated")}), "alert_new"),
+                    (AsyncMock(side_effect=TimeoutError()), "alert_stock")):
+                broadcast = AsyncMock()
+                await stock_admin.dispatch(dict(kind="new", key=LOCAL, added=2), None, None,
+                                           AsyncMock(), broadcast, get_suppliers=suppliers)
+                self.assertEqual(broadcast.await_args.args[1], expected)
+
+    async def test_no_duplicate_launch_or_restock_after_private_sellout(self):
+        db = AsyncMock()
+        db.get_setting.return_value = '{"other": {}}'
+        with patch.multiple(main, db=db, get_products=AsyncMock(), _broadcast_alert=AsyncMock()):
+            main.get_products.return_value = {KEY: listing()}
+            await main.run_alerts(None)
+            baseline = db.set_setting.await_args.args[1]
+            self.assertEqual(json.loads(baseline)[KEY]["n"], API["stock"])
+            main.get_products.return_value = {KEY: listing(stock=0)}
+            for state in (baseline, '{"other": {}}'):
+                db.get_setting.return_value = state
+                await main.run_alerts(None)
+            main._broadcast_alert.assert_not_awaited()
 
     def test_full_supplier_name_in_telegram_inventory_editor(self):
         form = stock.parse_form("Plus | 30 days | Software | 2 | 1 | 2 | 3")

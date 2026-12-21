@@ -24,7 +24,7 @@ from aiohttp import web
 import config as C
 import admin_deposits as D
 import stock
-from theme import category_of
+from theme import category_of, raw_category
 import supplier_pricing as pricing
 import screens as S
 from db import DBError, SEGMENT_LABELS
@@ -899,7 +899,7 @@ async def r_inventory(x, key, supplier=""):
             for row in await stock.listings(x.db, admin=True):
                 if stock.match_name(row["name"]) == name:
                     raise web.HTTPFound(f'{url}?key={row["key"]}#stock-import')
-            defaults = dict(defaults, name=api["name"], category=category_of(api),
+            defaults = dict(defaults, name=api["name"], category=raw_category(api) or category_of(api),
                             price=format(pricing.total(api, 1, x.markup), "f"))
         return head("Add product", "Publish a matching name to sell your stock before API stock.", back) + inventory_form(x, defaults)
     if key and not stock.KEY.fullmatch(key):

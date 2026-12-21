@@ -36,7 +36,8 @@ def combine(supplier, private):
         return supplier
     # Each order uses one atomic inventory transaction and one quoted unit price.
     first = available[0]
-    return dict(first, key=supplier["key"], name=supplier["name"],
+    # Keep the original listing's category, name, logo and key across source changes.
+    return dict(supplier, price=first["price"],
                 stock=max(0, supplier["stock"]) + sum(row["stock"] for row in available),
                 max=min(first["stock"], first["max"]), _source=first,
                 _supplier=supplier, _private=available)

@@ -1089,8 +1089,9 @@ _quotes = {}
 
 def checkout_terms(p: dict) -> str:
     """Show store descriptions as plain text alongside any formatted admin guide."""
-    guide = HOWTO.get(stock.source(p)["key"]) or HOWTO.get(p["key"]) or ""
-    desc = ((p.get("raw") or {}).get("description") or "").strip() if p.get("own") else ""
+    source = stock.source(p)
+    guide = HOWTO.get(source["key"]) or HOWTO.get(p["key"]) or ""
+    desc = ((source.get("raw") or {}).get("description") or "").strip() if source.get("own") else ""
     if not desc or desc == _plain(guide):
         return guide
     return esc(desc) + ("\n\n" + guide if guide else "")
@@ -4536,14 +4537,25 @@ async def run_alerts(bot: Bot):
         st, first = {}, True
     now, events, changed = time.time(), [], first
     for key, p in prods.items():
-        if stock.local(stock.source(p)["key"]):
-            continue  # transactional stock alerts have their own queue
+        if stock.local(key):
+            continue
+        if "_supplier" in p:
+            # The private stock queue handles this listing. Remember the supplier
+            # baseline so switching back cannot trigger a second launch alert.
+            api_product = p["_supplier"]
+            current = {"s": int(api_product["stock"] > 0), "p": str(unit_price(api_product)),
+                       "n": int(api_product["stock"])}
+            previous = st.get(key, {})
+            if any(previous.get(k) != v for k, v in current.items()):
+                st[key] = {**previous, **current}
+                changed = True
+            continue
         price, in_stock = unit_price(p), 1 if p["stock"] > 0 else 0
         cur = st.get(key)
         if cur is None:
             st[key] = {"s": in_stock, "p": str(price), "n": int(p["stock"])}
             changed = True
-            if not first and in_stock:
+            if not first and in_stock and not p.get("_aliases"):
                 events.append(("alert_new", p, {}))
             continue
         # v27 "Stock Alert!": stock went UP by >= min (reference count "n" only moves up when an alert is sent or
@@ -6224,7 +6236,8 @@ def main():
             await offer.start(bot, db, is_admin, notify_admins)
             spawn(reconcile_store(bot))
             spawn(alert_watch(bot))
-            spawn(stock_admin.watch(bot, db, notify_admins, _broadcast_alert, ALERT_COOLDOWN, ALERT_MIN_DROP))
+            spawn(stock_admin.watch(bot, db, notify_admins, _broadcast_alert, ALERT_COOLDOWN, ALERT_MIN_DROP,
+                                    get_suppliers=_supplier_products if C.CUPPON_API_KEY else None))
             spawn(join_watch(bot))
             spawn(watch_invites(bot))
             if ccpay:
@@ -6258,7 +6271,8 @@ def main():
             await RA.start()
         spawn(reconcile_store(bot))
         spawn(alert_watch(bot))
-        spawn(stock_admin.watch(bot, db, notify_admins, _broadcast_alert, ALERT_COOLDOWN, ALERT_MIN_DROP))
+        spawn(stock_admin.watch(bot, db, notify_admins, _broadcast_alert, ALERT_COOLDOWN, ALERT_MIN_DROP,
+                                    get_suppliers=_supplier_products if C.CUPPON_API_KEY else None))
         spawn(join_watch(bot))
         spawn(watch_invites(bot))
         if bp_enabled():

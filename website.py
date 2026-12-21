@@ -373,7 +373,7 @@ async def _tg_user(u: dict) -> dict:
 # ───────────────────────── catalog ─────────────────────────
 def _pub(p: dict) -> dict:
     unit = pricing.total(p, 1, ctx.markup)
-    raw = p.get("raw") or {}
+    raw = stock.source(p).get("raw") or {}
     desc = next(
         (
             str(raw[k]).strip()[:2000]
