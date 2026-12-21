@@ -60,10 +60,12 @@ class DepositTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_relationship_fallback_batches_users(self):
         db = AsyncMock()
         db._fetch_all.side_effect = [DBError("400 PGRST200"), [payment(i, users=None) for i in range(101)]]
-        db._req.return_value = [dict(tg_id=32, first_name="Older account")]
+        db._req.return_value = [dict(tg_id=32, first_name="Older account", balance=Decimal("1.03"))]
         report = await D.Report.load(db, {"q": "older account"})
         self.assertEqual(db._req.await_count, 2)
         self.assertEqual(report.rows[0]["latest"]["tg_id"], 32)
+        self.assertIn("balance", db._req.await_args.kwargs["params"]["select"])
+        self.assertEqual(D.user(report.rows[0]["latest"])["balance"], Decimal("1.03"))
 
     async def test_optional_report_failure_is_not_an_empty_balance(self):
         db = AsyncMock()
@@ -101,7 +103,29 @@ class DepositPageTests(AioHTTPTestCase):
         self.assertIn("view=payments&amp;method=cryptobot&amp;uid=", body)
         params = self.db._fetch_all.await_args.args[1]
         self.assertEqual(params["credited"], "eq.true")
-        self.assertIn("users(first_name,username)", params["select"])
+        self.assertIn("users(first_name,username,balance)", params["select"])
+
+    async def test_current_wallet_is_separate_from_filtered_deposit_totals(self):
+        customer = dict(first_name="A", balance=Decimal("0.125913"))
+        self.db._fetch_all.return_value = [
+            payment(1, users=customer), payment(1, users=customer, payment_ref="second"),
+            payment(-2, users={"balance": 0}), payment(3, users=None),
+        ]
+        url = self.path + "?period=7&method=cryptobot"
+        with patch.dict(W.RATE, {"inr": Decimal("100")}):
+            body = await (await self.client.get(url, headers=self.auth)).text()
+        self.assertIn("<th>Wallet balance</th>", body)
+        self.assertEqual(body.count("<strong>0.125913</strong>"), 1)
+        self.assertIn("≈ ₹12.59", body)
+        self.assertIn("<strong>0.00</strong>", body)
+        self.assertIn("Unavailable", body)
+        response = await self.client.get(url + "&export=csv", headers=self.auth)
+        records = csv.DictReader(io.StringIO((await response.read()).decode("utf-8-sig")))
+        users = {r["User ID"]: r for r in records}
+        self.assertEqual(users["1"]["Total USDT"], "0.200002")
+        self.assertEqual(users["1"]["Wallet balance USDT"], "0.125913")
+        self.assertEqual(users["-2"]["Wallet balance USDT"], "0")
+        self.assertEqual(users["3"]["Wallet balance USDT"], "")
 
     async def test_export_is_filtered_audited_and_formula_safe(self):
         rows = [payment(i, users={"first_name": "=cmd"}, utr="+secret") for i in range(30)]
@@ -111,6 +135,8 @@ class DepositPageTests(AioHTTPTestCase):
         self.assertIn("no-store", res.headers["Cache-Control"])
         output = list(csv.DictReader(io.StringIO((await res.read()).decode("utf-8-sig"))))
         self.assertEqual(len(output), 30)
+        self.assertNotIn("Wallet balance USDT", output[0])
+        self.assertNotIn("balance", self.db._fetch_all.await_args.args[1]["select"])
         self.assertEqual(output[0]["Name"], "'=cmd")
         self.assertEqual(output[0]["UTR"], "'+secret")
         self.db.audit.assert_awaited_once_with("web", "deposit_export", "transactions", "30 rows")

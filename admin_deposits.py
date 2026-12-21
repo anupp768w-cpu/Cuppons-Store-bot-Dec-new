@@ -1,4 +1,4 @@
-"""Read-only web admin reports. Every amount comes from a deposit, never a wallet balance."""
+"""Read-only deposit reports. Wallet balances are current snapshots, independent of deposit filters."""
 import csv
 import io
 from collections import Counter
@@ -22,7 +22,6 @@ STATES = {"": "All statuses", "credited": "Credited", "pending": "Pending", "par
 PENDING = ("waiting", "creating", "confirming", "confirmed", "sending")
 SORTS = {"": "Most recent", "amount": "Highest amount", "count": "Most deposits"}
 COLUMNS = "payment_ref,tg_id,amount,inr_amount,method,status,credited,created_at,credited_at,utr"
-FIELDS = COLUMNS + ",users(first_name,username)"
 
 
 def user(row):
@@ -96,7 +95,9 @@ def filters(opts, now=None):
     return params
 
 
-async def read_rows(db, params):
+async def read_rows(db, params, *, include_balance=False):
+    user_fields = "first_name,username,balance" if include_balance else "first_name,username"
+
     async def fetch(select):
         query = {**params, "select": select}
         if "limit" in query:
@@ -104,7 +105,7 @@ async def read_rows(db, params):
         return await db._fetch_all("/deposits", query, "payment_ref")
 
     try:
-        return await fetch(FIELDS)
+        return await fetch(f"{COLUMNS},users({user_fields})")
     except DBError as exc:
         # An older PostgREST schema cache may not resolve the users relationship.
         if not any(code in str(exc) for code in ("PGRST200", "PGRST201")):
@@ -114,7 +115,7 @@ async def read_rows(db, params):
     names = {}
     for i in range(0, len(ids), 100):
         batch = ",".join(map(str, ids[i:i + 100]))
-        users = await db._req("GET", "/users", params={"select": "tg_id,first_name,username", "tg_id": f"in.({batch})"})
+        users = await db._req("GET", "/users", params={"select": f"tg_id,{user_fields}", "tg_id": f"in.({batch})"})
         names.update({u["tg_id"]: u for u in users})
     return [{**row, "users": names.get(row["tg_id"])} for row in rows]
 
@@ -163,7 +164,7 @@ class Report:
     @classmethod
     async def load(cls, db, query):
         opts = options(query)
-        records = await read_rows(db, filters(opts))
+        records = await read_rows(db, filters(opts), include_balance=opts["view"] == "people")
         return cls(records, opts)
 
     def csv(self):
@@ -171,7 +172,7 @@ class Report:
         writer = csv.writer(buf)
         base = ["User ID", "Name", "Username"]
         if self.people:
-            writer.writerow(base + ["Credits", "Total USDT", "Latest method", "Latest credit (local)"])
+            writer.writerow(base + ["Credits", "Total USDT", "Latest method", "Latest credit (local)", "Wallet balance USDT"])
         else:
             writer.writerow(base + ["Amount USDT", "Amount INR", "Method", "Status", "Credited", "Reference",
                                     "UTR", "Created (UTC)", "Credited at (UTC)"])
@@ -180,7 +181,7 @@ class Report:
             data = [row["tg_id"], safe_cell(name(row)), safe_cell(user(row).get("username"))]
             if self.people:
                 data += [item["count"], format(item["total"], "f"), safe_cell(method(row)),
-                         timestamp(row).isoformat()]
+                         timestamp(row).isoformat(), user(row).get("balance")]
             else:
                 data += [row["amount"], row["inr_amount"], safe_cell(method(row)), safe_cell(row["status"]),
                          row["credited"], safe_cell(row["payment_ref"]), safe_cell(row.get("utr")),

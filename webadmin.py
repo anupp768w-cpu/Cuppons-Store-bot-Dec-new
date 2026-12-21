@@ -287,6 +287,9 @@ dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12
 .credit-label{display:none}
 .ledger td:first-child{width:29%;white-space:normal;overflow-wrap:anywhere}
 .ledger td:last-child{text-align:right}
+.depositors td[data-col="Wallet balance"] strong{color:var(--gr)}
+.depositors td[data-col="Wallet balance"] small{display:block}
+.depositors th,.depositors td{padding-inline:10px}
 .ledger .btn svg{width:14px}.ledger .btn{color:var(--ac)}
 .dep-user{color:var(--ink);display:block}.dep-user:hover{color:var(--ac)}
 .dep-user b{font-weight:650}.dep-user small{display:block;margin-top:3px}
@@ -317,7 +320,13 @@ dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12
 .ledger tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:11px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:10px}
 .ledger td,.ledger td:first-child{display:block;border:none;padding:0;width:auto;white-space:normal;font-size:13px;overflow-wrap:anywhere}
 .ledger tr:hover td{background:transparent}.ledger td:nth-child(even){text-align:right}
-.ledger td:nth-child(2){font-size:15px}.ledger td:nth-child(3),.ledger td:nth-child(4){border-top:1px solid var(--line);padding-top:10px;align-self:stretch}
+.ledger td:nth-child(2){font-size:15px}
+.ledger:not(.depositors) td:is(:nth-child(3),:nth-child(4)),.depositors td:is(:nth-child(4),:nth-child(5)){border-top:1px solid var(--line);padding-top:10px;align-self:stretch}
+.depositors tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+.depositors td:first-child{grid-column:1/-1}
+.depositors td:nth-child(even){text-align:left}.depositors td:nth-child(odd):not(:first-child){text-align:right}
+.depositors td:is(:nth-child(2),:nth-child(3)){font-size:15px;align-self:start}
+.depositors td:is(:nth-child(2),:nth-child(3))::before{content:attr(data-col);display:block;color:var(--mu);font-size:12px}
 .credit-label{display:inline;color:var(--mu)}
 .ledger .btn{min-height:36px}.ledger td[data-col="Last credit"] small,.ledger td[data-col=Date] small{display:inline;margin-left:5px}
 .ledger td .person{gap:8px}.ledger small{overflow-wrap:anywhere}
@@ -702,7 +711,7 @@ def deposit_table(x, rows, people=False, opts=None):
         return '<p class="mu">Deposit data is temporarily unavailable.</p>'
     if not rows:
         return table([], [], "No matching depositors" if people else "No matching transactions")
-    labels = (["Customer", "Total credited", "Credits", "Last method", "Last credit", ""] if people
+    labels = (["Customer", "Total credited", "Wallet balance", "Credits", "Last method", "Last credit", ""] if people
               else ["Customer", "Amount", "Method", "Wallet status", "Date", ""])
     output = []
     for item in rows:
@@ -711,7 +720,11 @@ def deposit_table(x, rows, people=False, opts=None):
         date_cell = f'{date:%d %b %Y}<small>{date:%H:%M}</small>'
         if people:
             link = deposit_url(x, opts, view="payments", uid=row["tg_id"], q="", status="credited", sort="")
-            cells = [deposit_user(x, row), dep_amount(item["total"]), f'{item["count"]:,}<span class="credit-label"> credit{"s" if item["count"] != 1 else ""}</span>',
+            balance = D.user(row).get("balance")
+            wallet = ('<span class="mu">Unavailable</span>' if balance is None else
+                      f'{dep_amount(balance)}<small>≈ {e(inr_only(balance, up=False))}</small>')
+            cells = [deposit_user(x, row), dep_amount(item["total"]), wallet,
+                     f'{item["count"]:,}<span class="credit-label"> credit{"s" if item["count"] != 1 else ""}</span>',
                      e(D.method(row)), date_cell, f'<a class="btn g s" href="{link}">History {ic("arrow")}</a>']
         else:
             value = dep_amount(row["amount"])
@@ -722,7 +735,8 @@ def deposit_table(x, rows, people=False, opts=None):
                                       "not credited" if row["status"] == "finished" else row["status"].replace("_", " ")))
             cells = [deposit_user(x, row), value, e(D.method(row)), badge, date_cell, payment_details(row)]
         output.append("<tr>" + "".join(f'<td data-col="{label}">{cell}</td>' for label,cell in zip(labels,cells)) + "</tr>")
-    return ('<div class="tw ledger"><table><thead><tr>' + "".join(f"<th>{label}</th>" for label in labels)
+    css = "tw ledger depositors" if people else "tw ledger"
+    return (f'<div class="{css}"><table><thead><tr>' + "".join(f"<th>{label}</th>" for label in labels)
             + '</tr></thead><tbody>' + "".join(output) + '</tbody></table></div>')
 
 
@@ -752,7 +766,7 @@ async def r_deposits(x, query, pg):
             + select("sort", "Sort by", {k:v for k,v in D.SORTS.items() if report.people or k != "count"})
             + f'<button class="btn">Apply</button>{reset}</form>')
     scoped = (f'<a class="btn g s" href="{deposit_url(x,opts,uid="")}">Account {opts["uid"]} ×</a>' if opts.get("uid") else "")
-    note = ("One row per customer with a credited payment." if report.people else
+    note = ("Filters apply to deposits. Wallet balances are current as of page load." if report.people else
             "Totals include only credited payments. Open Details for references and UTRs.")
     return (head("Deposits", note, tools) + f'<div class="dep-switch"><div class="seg">{tabs}</div>{scoped}</div>'
             + form + deposit_summary(report)
