@@ -5,6 +5,7 @@ Security: signed HttpOnly SameSite=Strict session cookie, per-session CSRF token
 everything HTML-escaped. All changes are written to the audit log.
 """
 import asyncio
+from contextlib import ExitStack
 import hashlib
 import hmac
 import html
@@ -884,6 +885,32 @@ def inventory_form(x, p):
             f'<button class="btn">{"Save changes" if key else "Create draft"}</button></form>')
 
 
+def source_upload_form(x, item):
+    admins = sorted(uid for uid in C.ADMIN_IDS if uid > 0)
+    if not admins:
+        return '<p class="d">Set a Telegram admin ID in ADMIN_IDS to enable ZIP uploads.</p>'
+    if len(admins) == 1:
+        recipient = (f'<input type="hidden" name="admin_id" value="{admins[0]}">'
+                     f'<p class="d">The bot saves a private copy in Telegram admin chat {admins[0]} for delivery.</p>')
+    else:
+        options = "".join(f'<option value="{uid}">{uid}</option>' for uid in admins)
+        recipient = ('<div class="fld"><label for="zip-admin">Private Telegram chat for the delivery copy</label>'
+                     '<select id="zip-admin" name="admin_id" required>'
+                     f'<option value="">Select your admin ID</option>{options}</select></div>')
+    confirm = ("if (!confirm('Replace the ZIP and unpublish this listing until you publish again?')) return false; "
+               if item["published"] else "")
+    return f"""
+      <form action="{x.p}/source/upload" method="post" enctype="multipart/form-data"
+            onsubmit="{confirm}this.querySelector('button').disabled=true;this.querySelector('button').textContent='Uploading…'">
+        {hidden(x.csrf, revision=item["revision"])}
+        <div class="fld"><label for="source-zip">Customer ZIP · Up to 50 MB</label>
+          <input id="source-zip" name="archive" type="file" accept=".zip,application/zip" required></div>
+        {recipient}
+        <p class="d">Remove secrets and customer data first. Uploading saves a draft and hides the listing until you publish it.</p>
+        <button class="btn" type="submit">Upload ZIP</button>
+      </form>"""
+
+
 async def r_source(x):
     item = await source_sale.load(x.db)
     live = item["published"]
@@ -892,11 +919,19 @@ async def r_source(x):
     secondary = ('<button class="btn g" name="action" value="unpublish" formnovalidate>Unpublish</button>'
                  if live else '<button class="btn g" name="action" value="draft" formnovalidate>Save draft</button>')
     file_label = e(item["filename"]) or "No ZIP attached"
-    hint = ('<p class="d">Send a ZIP to the bot with the caption <code>/sourcezip</code> '
-            'and refresh this page to enable publishing.</p>' if not item["edition"] else "")
+    hint = '<p class="d">Upload a ZIP to enable publishing.</p>' if not item["edition"] else ""
     disabled = 'disabled style="opacity:.55"' if not item["edition"] else ""
     return head("Source Code", "Telegram shop · Instant ZIP delivery", badge) + f"""
     <div class="two">
+      <section class="panel inv-form">
+        <h2>Delivery file</h2>
+        <p style="overflow-wrap:anywhere"><b>{file_label}</b></p>
+        {source_upload_form(x, item)}
+        <p class="d">You can also send the ZIP to the bot with <code>/sourcezip</code> in its caption.</p>
+        <h2>Buyer checkout</h2>
+        <p>Buy Vouchers → Source Code → Terms of Service → Agree &amp; Pay</p>
+        <p class="d">Existing buyers keep their original ZIP in My Orders after you replace or unpublish it.</p>
+      </section>
       <form class="panel inv-form" method="post" action="{x.p}/source">
         {hidden(x.csrf, revision=item['revision'])}
         <h2>Product details</h2>
@@ -911,17 +946,6 @@ async def r_source(x):
         {hint}
         <div class="row"><button class="btn" name="action" value="{action}" {disabled}>{label}</button>{secondary}</div>
       </form>
-      <section class="panel inv-form">
-        <h2>Delivery file</h2>
-        <p style="overflow-wrap:anywhere"><b>{file_label}</b></p>
-        <p>In your private chat with the bot, send your customer ZIP as a document with the caption
-        <code>/sourcezip</code>. Use a Telegram admin account. Refresh this page after uploading.</p>
-        <p class="d">Remove private keys and customer data before uploading. A new upload puts the listing back in draft.</p>
-        <h2>Buyer checkout</h2>
-        <p>Buy Vouchers → Source Code → Terms of Service → Agree &amp; Pay</p>
-        <p class="d">Customers pay from their wallet and receive the ZIP in Telegram. Unpublishing hides the category.
-        Existing customers keep their original download in My Orders.</p>
-      </section>
     </div>"""
 
 
@@ -1344,24 +1368,44 @@ def setup(app: web.Application, ctx):
         return SimpleNamespace(db=ctx.db, bot=ctx.bot, get_products=ctx.get_products, MARKUPS=ctx.MARKUPS, markup=ctx.markup, set_runtime=ctx.set_runtime,
                                E=ctx.E, p=P, csrf=csrf_for(tok) if tok else "", group_targets=getattr(ctx, "group_targets", lambda: []))
 
-    def authed(fn, need_csrf=False):
+    def authed(fn, *, upload=False):
         async def wrap(request):
             tok = request.cookies.get("adm")
             if not valid_token(tok):
                 raise web.HTTPFound(f"{P}/login")
             x = views(request)
-            form = {}
-            if request.method == "POST":
-                form = {k: v for k, v in (await request.post()).items() if isinstance(v, str)}
-                if not hmac.compare_digest(form.get("csrf", ""), x.csrf):
-                    return web.Response(status=403, text="Bad CSRF token. Reload the page and try again.")
-            try:
-                return await fn(request, x, form)
-            except web.HTTPException:
-                raise
-            except Exception:
-                log.exception("web admin error")
-                return html_resp(page("Error", head("Something went wrong", "Check the server logs. The action may not have been applied."), "", x.csrf, prefix=P), 500)
+            with ExitStack() as files:
+                form = {}
+                if request.method == "POST":
+                    if upload:
+                        # Raise the size limit only for this authenticated upload route.
+                        limit = source_sale.MAX_ZIP_BYTES + 64 * 1024
+                        if request.content_type != "multipart/form-data":
+                            flash_redirect("/source", "Select a ZIP file to upload.", False)
+                        try:
+                            if (request.content_length or 0) > limit:
+                                raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=request.content_length)
+                            parts = await request.clone(client_max_size=limit).post()
+                        except web.HTTPRequestEntityTooLarge:
+                            flash_redirect("/source", "The ZIP exceeds the 50 MB upload limit.", False)
+                        except (ValueError, LookupError, AssertionError):
+                            flash_redirect("/source", "Invalid upload. Choose the ZIP again.", False)
+                        for part in parts.values():
+                            if isinstance(part, web.FileField):
+                                files.callback(part.file.close)
+                        x.archive = parts.get("archive")
+                    else:
+                        parts = await request.post()
+                    form = {k: v for k, v in parts.items() if isinstance(v, str)}
+                    if not hmac.compare_digest(form.get("csrf", "").encode(), x.csrf.encode()):
+                        return web.Response(status=403, text="Bad CSRF token. Reload the page and try again.")
+                try:
+                    return await fn(request, x, form)
+                except web.HTTPException:
+                    raise
+                except Exception:
+                    log.exception("web admin error")
+                    return html_resp(page("Error", head("Something went wrong", "Check the server logs. The action may not have been applied."), "", x.csrf, prefix=P), 500)
         return wrap
 
     def html_resp(body, status=200):
@@ -1455,6 +1499,19 @@ def setup(app: web.Application, ctx):
 
     async def h_source(request, x, form):
         return render(request, x, "Source Code", await r_source(x), "source")
+
+    async def p_source_upload(request, x, form):
+        recipient = form.get("admin_id", "")
+        if recipient not in {str(uid) for uid in C.ADMIN_IDS if uid > 0}:
+            flash_redirect("/source", "Select a configured Telegram admin.", False)
+        if not isinstance(x.archive, web.FileField):
+            flash_redirect("/source", "Choose a ZIP file before uploading.", False)
+        try:
+            item = await source_sale.upload_zip(x.db, x.bot, x.archive, int(recipient), form.get("revision"))
+        except source_sale.ListingError as exc:
+            flash_redirect("/source", str(exc), False)
+        await x.db.audit("web", "source_upload", item["edition"], item["filename"])
+        flash_redirect("/source", "ZIP uploaded as a draft. Review the price and terms before publishing.")
 
     async def p_source(request, x, form):
         try:
@@ -1653,6 +1710,7 @@ def setup(app: web.Application, ctx):
     R.add_get(P + "/login", login_get)
     R.add_post(P + "/login", login_post)
     R.add_post(P + "/logout", authed(logout))
+    R.add_post(P + "/source/upload", authed(p_source_upload, upload=True))
     for path, fn in [("", h_dash), ("/", h_dash), ("/users", h_users), ("/users/{uid}", h_user), ("/orders", h_orders), ("/deposits", h_deposits),
                      ("/source", h_source), ("/inventory", h_inventory), ("/pricing", h_pricing), ("/settings", h_settings), ("/screens", h_screens), ("/screens/{sid}", h_screens), ("/promos", h_promos),
                      ("/broadcast", h_broadcast), ("/audit", h_audit)]:

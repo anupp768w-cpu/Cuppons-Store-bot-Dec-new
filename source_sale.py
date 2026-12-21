@@ -5,10 +5,14 @@ import hmac
 import json
 import re
 import uuid
+import zipfile
 from decimal import Decimal
+
+from aiogram.types import InputFile
 
 from db import DBError
 
+MAX_ZIP_BYTES = 50_000_000
 SETTING = "telegram_source_v1"
 PREFIX = "zip_"
 _edit = asyncio.Lock()
@@ -31,13 +35,61 @@ async def _save(db, item):
     return item
 
 
-async def attach(db, document):
+class _Upload(InputFile):
+    """Relay the request's temporary file to Telegram without buffering a second copy."""
+    def __init__(self, upload):
+        super().__init__(filename=upload.filename)
+        self.file = upload.file
+
+    async def read(self, bot):
+        await asyncio.to_thread(self.file.seek, 0)
+        while chunk := await asyncio.to_thread(self.file.read, self.chunk_size):
+            yield chunk
+
+
+def _validate_zip(upload):
+    filename = upload.filename
+    if (not filename.lower().endswith(".zip") or len(filename) > 160
+            or any(c in filename for c in "/\\") or not filename.isprintable()):
+        raise ListingError("Choose a ZIP with a simple filename ending in .zip.")
+    if not 0 < upload.file.seek(0, 2) <= MAX_ZIP_BYTES:
+        raise ListingError("Choose a non-empty ZIP file up to 50 MB.")
+    upload.file.seek(0)
+    try:
+        # Read only the directory. Never extract uploaded code on the server.
+        with zipfile.ZipFile(upload.file) as archive:
+            if not any(not f.is_dir() for f in archive.infolist()):
+                raise ListingError("The ZIP contains no files.")
+    except (zipfile.BadZipFile, UnicodeError, OSError, NotImplementedError) as exc:
+        raise ListingError("Invalid ZIP. Check the archive and try again.") from exc
+
+
+async def upload_zip(db, bot, upload, admin_id, revision):
+    await asyncio.to_thread(_validate_zip, upload)
+    if (await load(db))["revision"] != revision:
+        raise ListingError("This listing changed. Refresh the page before uploading.")
+    try:
+        sent = await bot.send_document(
+            chat_id=admin_id, document=_Upload(upload), disable_notification=True,
+            caption="Source Code · Web admin upload. Check the draft in the admin panel before publishing.",
+            request_timeout=180)
+    except Exception as exc:
+        raise ListingError("Telegram could not save the ZIP. Open the bot as the selected admin, "
+                           "send /start and try again.") from exc
+    if not sent.document:
+        raise ListingError("Telegram did not return a document. The listing was not changed.")
+    return await attach(db, sent.document, revision=revision)
+
+
+async def attach(db, document, *, revision=None):
     filename = document.file_name or ""
     if not filename.lower().endswith(".zip") or not document.file_unique_id or not document.file_id:
         raise ListingError("Send a ZIP document with the caption /sourcezip.")
     edition = hashlib.sha256(document.file_unique_id.encode()).hexdigest()[:32]
     async with _edit:
         item = await load(db)
+        if revision is not None and item["revision"] != revision:
+            raise ListingError("The listing changed during upload. Review it and upload again.")
         # Keep every sold edition available through My Orders after replacements.
         await db.set_setting("source_file_" + edition, document.file_id)
         item.update(filename=filename[:160], edition=edition, published=False)

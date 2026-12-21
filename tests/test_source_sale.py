@@ -1,10 +1,12 @@
 """The source ZIP uses the existing Telegram wallet without supplier stock."""
 import asyncio
+import io
+import zipfile
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
-from aiohttp import web
+from aiohttp import FormData, web
 from aiohttp.test_utils import AioHTTPTestCase
 
 import demo
@@ -123,7 +125,9 @@ class Panel(AioHTTPTestCase):
     async def get_application(self):
         self.db = database()
         app = web.Application()
-        webadmin.setup(app, NS(db=self.db, bot=None, get_products=AsyncMock(), MARKUPS={},
+        self.enterContext(patch.object(main.C, "ADMIN_IDS", {42}))
+        self.bot = AsyncMock()
+        webadmin.setup(app, NS(db=self.db, bot=self.bot, get_products=AsyncMock(), MARKUPS={},
                                markup=None, set_runtime=None, E=None))
         self.path = main.C.ADMIN_WEB_PATH + "/source"
         token = webadmin.make_token()
@@ -150,3 +154,72 @@ class Panel(AioHTTPTestCase):
         self.assertNotIn("tg-one", html)
         self.assertIn("&lt;one&gt;", html)
         self.assertTrue((await sale.load(self.db))["published"])
+
+    def archive(self, size=30):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("sample.txt", b"x" * size)
+        return out.getvalue()
+
+    async def upload(self, content, *, filename="Store Bot.zip", login=True, **fields):
+        data = FormData(quote_fields=False)
+        for k, v in dict({"admin_id": "42", "csrf": self.csrf, "revision": "new"}, **fields).items():
+            data.add_field(k, v)
+        data.add_field("archive", content, filename=filename, content_type="application/zip")
+        return await self.client.post(self.path + "/upload", data=data,
+                                      headers=self.headers if login else {}, allow_redirects=False)
+
+    async def test_web_upload_to_draft_publish_and_download(self):
+        html = await (await self.client.get(self.path, headers=self.headers)).text()
+        self.assertIn('enctype="multipart/form-data"', html)
+        self.assertIn("Upload ZIP", html)
+        content = self.archive(1200000)  # Above aiohttp's default request limit.
+        sent = []
+
+        async def send(chat_id, document, **kwargs):
+            sent.append((chat_id, document.filename, b"".join([c async for c in document.read(None)])))
+            return NS(document=NS(file_name=document.filename, file_id="tg-private", file_unique_id="first"))
+
+        self.bot.send_document.side_effect = send
+        response = await self.upload(content)
+        self.assertEqual(response.status, 302)
+        self.assertEqual(sent, [(42, "Store Bot.zip", content)])
+        draft = await sale.load(self.db)
+        self.assertFalse(draft["published"])
+        self.assertEqual(draft["filename"], "Store Bot.zip")
+        live = await sale.configure(self.db, fields(draft))
+        order = dict(tg_id=80, status="completed", product_key=sale.PREFIX + live["edition"])
+        self.assertEqual(await sale.purchased_file(self.db, order, 80), "tg-private")
+        self.db.audit.assert_awaited_once()
+
+    async def test_web_upload_rejects_untrusted_requests_and_invalid_archives(self):
+        archive = self.archive()
+        self.assertEqual((await self.upload(archive, login=False)).status, 302)
+        self.assertEqual((await self.upload(archive, csrf="bad")).status, 403)
+        for data, kwargs in [(archive, {"admin_id": "999"}), (archive, {"filename": "code.txt"}),
+                             (b"bad", {}), (archive, {"revision": "stale"})]:
+            res = await self.upload(data, **kwargs)
+            self.assertIn("ok=0", res.headers["Location"])
+        with patch.object(sale, "MAX_ZIP_BYTES", 100):
+            self.assertIn("ok=0", (await self.upload(archive)).headers["Location"])
+        self.bot.send_document.assert_not_awaited()
+        self.db.set_setting.assert_not_awaited()
+
+    async def test_telegram_failure_keeps_the_live_listing(self):
+        live = await sale.configure(self.db, fields(await sale.attach(self.db, document())))
+        self.bot.send_document.side_effect = RuntimeError("offline")
+        response = await self.upload(self.archive(), revision=live["revision"])
+        self.assertIn("ok=0", response.headers["Location"])
+        self.assertEqual(await sale.load(self.db), live)
+
+    async def test_concurrent_edit_keeps_newer_listing(self):
+        async def edit(**kwargs):
+            await sale.configure(self.db, fields(sale.DEFAULT, action="draft", title="Newer"))
+            return NS(document=document())
+
+        self.bot.send_document.side_effect = edit
+        response = await self.upload(self.archive())
+        self.assertIn("ok=0", response.headers["Location"])
+        draft = await sale.load(self.db)
+        self.assertEqual(draft["title"], "Newer")
+        self.assertFalse(draft["edition"])
