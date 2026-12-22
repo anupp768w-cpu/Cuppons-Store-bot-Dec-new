@@ -6,7 +6,7 @@
   * Stock Added!         (when the supplier stock of a product goes up)
   * Hourly Stock Status  (full stock list, every hour)
 
-Stock and welcome posts use the store's animated theme by default. Admins can override icons with /feedemoji.
+Welcome posts use the store's animated theme by default. Admins can override icons with /feedemoji.
 Unmapped icons fall back to normal emoji. Settings live in the DB (settings key "feed_cfg").
 
 Admin commands:  /setfeed  ·  /feed  ·  /feedemoji  ·  /feedtest
@@ -50,21 +50,18 @@ SLOTS = {
     "welcome": ("⭐", "New member title icon"),
     "celebrate": ("🎉", "Welcome sign-off"),
     "community": ("👥", "Member count"),
-    "summary": ("📊", "Stock status title"),
-    "added": ("🎁", "Stock added / total available"),
-    "drop": ("🔥", "Stock Added title"),
-    "available": ("✅", "Available now"),
+    "chart": ("📊", "Hourly Stock Status icon"),
+    "box": ("📦", "Total available icon"),
+    "restock": ("🔄", "Stock Added title icon"),
 }
 
 # Keep the original bulk order and accept the old command names. Separate keys
 # let the new design take effect without deleting saved icons from the old feed.
 LEGACY_SLOTS = {
     "party": "welcome", "bag": "celebrate", "member": "community",
-    "chart": "summary", "box": "added", "restock": "drop",
 }
 ALERT_THEME = {
     "welcome": "star", "celebrate": "party", "community": "group",
-    "summary": "list", "added": "gift", "drop": "fire", "available": "success",
 }
 
 CFG: dict = {
@@ -226,16 +223,16 @@ def t_join(name: str, total) -> str:
 
 def t_stock_one(p: dict, added: int) -> str:
     return (
-        f"{e('drop')} <b>Stock Added!</b>\n\n"
+        f"{e('restock')} <b>Stock Added!</b>\n\n"
         f"{(brand(p) + ' ' + esc(pname(p))).strip()}\n"
-        f"{e('added')} +{added:,} added · <b>{p['stock']:,}</b> in stock\n\n"
-        f"{e('available')} <b>Available now</b>"
+        f"{e('box')} +{added:,} added · <b>{p['stock']:,}</b> in stock\n\n"
+        f"{e('bolt')} <b>Available now</b> {e('ok')}"
     )
 
 
 def t_stock_many(items: list) -> str:
     lines = "\n".join(f"{brand(p)} {esc(pname(p))}: +{a:,} (now {p['stock']:,})".strip() for p, a in items)
-    return f"{e('drop')} <b>Stock Added!</b>\n\n<blockquote>{lines}</blockquote>\n\n{e('available')} <b>Available now</b>"
+    return f"{e('restock')} <b>Stock Added!</b>\n\n<blockquote>{lines}</blockquote>\n\n{e('bolt')} <b>Available now</b> {e('ok')}"
 
 
 def t_hourly(prods: dict) -> list[str]:
@@ -245,8 +242,8 @@ def t_hourly(prods: dict) -> list[str]:
         s = max(int(p.get("stock", 0)), 0)
         total += s
         lines.append(f"{brand(p)} {esc(pname(p))}: {s:,} in stock".strip())
-    head = f"{e('summary')} <b>{'Hourly Stock Status' if int(CFG.get('every_min', 60)) == 60 else 'Stock Status'}</b>"
-    foot = f"{e('added')} <b>Total available:</b> {total:,}"
+    head = f"{e('chart')} <b>{'Hourly Stock Status' if int(CFG.get('every_min', 60)) == 60 else 'Stock Status'}</b>"
+    foot = f"{e('box')} <b>Total available:</b> {total:,}"
     chunks, cur, size = [], [], 0
     for ln in lines:
         vis = len(re.sub(r"<[^>]+>", "", ln)) + 1
@@ -589,7 +586,7 @@ async def cmd_feedemoji(m: Message, command: CommandObject):
             em.pop(slot, None)
         CFG["use_alert_theme"] = True
         await _save()
-        return await m.answer("Stock and welcome posts now use the store theme.")
+        return await m.answer("Welcome posts now use the store theme.")
     first = arg.split(None, 1)[0].lower() if arg else ""
     first = LEGACY_SLOTS.get(first, first)
     if first in SLOTS and ids:  # /feedemoji cart <one premium emoji>
@@ -610,7 +607,7 @@ async def cmd_feedemoji(m: Message, command: CommandObject):
         "<b>Feed premium emoji</b>\n" + "\n".join(lines) + "\n\n"
         f"<b>Set all at once:</b> send <code>/feedemoji</code> followed by {len(SLOTS)} premium emoji in the order above (one message).\n"
         "<b>Set one:</b> <code>/feedemoji cart 🛒</code> (use a premium emoji)\n"
-        "Restore stock and welcome icons with <code>/feedemoji theme</code>\n"
+        "Restore welcome icons with <code>/feedemoji theme</code>\n"
         "<b>Reset:</b> <code>/feedemoji reset</code>\n"
         "Tip: you need Telegram Premium to send premium emoji, and the bot owner must have Premium for them to animate."
     )
