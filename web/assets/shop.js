@@ -25,6 +25,23 @@ import { cartControl, cartBadge } from './cart.js';
 import './account.js';
 import { behavior, observeProducts, scrollToTop, showCatalog } from './motion.js';
 
+const systemTheme = matchMedia('(prefers-color-scheme: light)');
+function applyAppearance(light) {
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  $('.appearance')?.setAttribute('aria-pressed', String(light));
+  $('meta[name="theme-color"]').content = light ? '#f6f7fc' : '#0d0e17';
+}
+actions.appearance = () => {
+  const light = document.documentElement.dataset.theme !== 'light';
+  save('cupponsLightMode', light);
+  applyAppearance(light);
+};
+function syncAppearance() {
+  applyAppearance(read('cupponsLightMode') ?? systemTheme.matches);
+}
+syncAppearance();
+systemTheme.addEventListener('change', syncAppearance);
+
 const categories = new Map([
   ['', 'layout-grid'],
   ['Streaming', 'tv-minimal-play'],
@@ -63,7 +80,7 @@ const query = $('#query'),
   grid = $('#products');
 const inStock = (p) => p.max > 0 && p.stock > 0 && p.usd > 0;
 const status = (p) =>
-  inStock(p) ? '<span class="stock">In stock</span>' : '<span class="stock out">Unavailable</span>';
+  inStock(p) ? `<span class="stock">${esc(p.stock)} in stock</span>` : '<span class="stock out">Unavailable</span>';
 const strip = $('#categories');
 function categoryArrows() {
   $('.back').hidden = strip.scrollLeft <= 1;
@@ -113,13 +130,15 @@ function spotlightPlans(bestsellers = []) {
   const sold = bestsellers.map(key => byKey.get(key)).filter(p => p && inStock(p));
   const seen = new Set();
   const plans = [];
+  const fallbackCovers = ['digital', 'aurora', 'studio', 'paint', 'live'];
+  let fallbackIndex = 0;
   for (const p of sold.length ? sold : state.products) {
     if (!inStock(p)) continue;
     const name = planName(p);
     const group = p.brand || name.title.toLowerCase();
     if (!sold.length && (seen.has(group) || name.title.length > 40)) continue;
     seen.add(group);
-    const cover = covers.get(p.category) || 'digital';
+    const cover = covers.get(p.category) || fallbackCovers[fallbackIndex++ % fallbackCovers.length];
     plans.push({
       ...name,
       bestseller: sold.length > 0,
@@ -347,10 +366,10 @@ Object.assign(actions, {
     const p = product(btn.closest('[data-key]').dataset.key);
     panel(
       'Product details',
-      `<div class="flex">${logo(p)}<div><h3>${esc(p.name)}</h3><span class="muted">${esc(p.category)}</span></div></div>
-      ${p.desc ? `<div class="info">${esc(p.desc)}</div>` : ''}
-      <div class="between">${status(p)} <span class="muted">${p.stock} available · Max ${p.max} per order</span></div>
+      `<div class="flex plan-detail">${logo(p)}<div><h3>${esc(p.name)}</h3><span class="muted">${esc(p.category)}</span></div></div>
+      <div class="between">${status(p)} <span class="muted">Max ${p.max} per order</span></div>
       <div class="between"><span>Unit price</span>${price(p.usd, p.inr)}</div>
+      ${p.desc ? `<div class="info">${esc(p.desc)}</div>` : ''}
       <p class="note">Review the plan duration and region before buying. Find your delivery in My orders after checkout.</p>
       <button class="primary wide" data-key="${esc(p.key)}" data-act="detailAdd" ${inStock(p) ? '' : 'disabled'}>${icon('shopping-cart')} ${inStock(p) ? 'Add to cart' : 'Unavailable'}</button>`,
     );

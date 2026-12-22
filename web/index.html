@@ -36,7 +36,7 @@
               aria-label="Search products"
               type="search"
               autocomplete="off"
-              placeholder="Search products"
+              placeholder="Search apps and subscriptions"
             />
             <kbd>/</kbd>
           </label>
@@ -62,6 +62,15 @@
           <button class="square" data-act="cart" aria-label="Shopping cart">
             <i data-icon="shopping-cart"></i><b data-count hidden></b>
           </button>
+          <button class="square appearance" data-act="appearance" aria-label="Light mode" aria-pressed="false">
+            <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6L5 19"/>
+            </svg>
+            <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20.8 13.2A9 9 0 1 1 10.8 3.2a7.1 7.1 0 0 0 10 10Z"/>
+            </svg>
+          </button>
           <button class="primary sign" data-act="account">
             <i data-icon="user-round"></i><span id="user-label">Sign in</span>
           </button>
@@ -70,8 +79,22 @@
     </header>
     <main class="wrap">
       <div id="notice" role="status" hidden></div>
-      <section class="hero" aria-label="Featured plans" aria-roledescription="carousel">
-        <div id="spotlight">
+      <div class="hero">
+        <section class="showcase" aria-label="Digital subscriptions">
+          <img class="showcase-art" src="/w/assets/bag.webp" width="1729" height="910" alt="" fetchpriority="high" />
+          <div class="intro">
+            <span class="kicker"><i data-icon="sparkles"></i> Digital subscriptions</span>
+            <h2>Premium apps.<br />Smarter prices.</h2>
+            <button class="shop-now" data-act="browse">Shop now <i data-icon="arrow-right"></i></button>
+          </div>
+        </section>
+        <nav class="shortcuts" aria-label="Quick links">
+          <button data-act="wallet"><span><i data-icon="wallet"></i></span>My wallet<i data-icon="chevron-right"></i></button>
+          <button data-act="orders"><span><i data-icon="package"></i></span>Orders<i data-icon="chevron-right"></i></button>
+          <button data-act="saved" aria-pressed="false"><span><i data-icon="heart"></i></span>Saved<i data-icon="chevron-right"></i></button>
+          <button data-act="support"><span><i data-icon="headset"></i></span>Support<i data-icon="chevron-right"></i></button>
+        </nav>
+        <section id="spotlight" aria-label="Featured plans" aria-roledescription="carousel">
           <div class="shelf-head">
             <h1 id="headline">Featured plans</h1>
             <button class="browse-link" data-act="browse">
@@ -83,8 +106,8 @@
             <div class="pass"></div>
             <div class="pass"></div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
       <section id="catalog" aria-labelledby="catalog-title">
         <div class="category-strip">
           <div id="categories" role="group" aria-label="Categories"></div>

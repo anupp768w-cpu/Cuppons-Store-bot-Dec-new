@@ -960,56 +960,302 @@ dialog.qr-only,
   }
 }
 
-/* Midnight storefront */
+/* Store surfaces */
 :root {
-  --paper: #0c0c12;
-  --tile: #191922;
-  --line: #2c2c39;
-  --violet: #bc9aff;
+  --paper: #0d0e17;
+  --tile: #181925;
+  --line: #2b2d3e;
+  --field: #202233;
+  --violet: #bca5ff;
+  --glass: #0d0e17ee;
+  --shadow: 0 5px 18px #05051724;
+  --accent: #7041ef;
+  --muted: #abaec3;
 }
-body {
-  background: radial-gradient(ellipse 75% 460px at 18% 0%, #42227550, transparent),
-              radial-gradient(ellipse 55% 380px at 96% 120px, #29295f46, transparent);
+:root[data-theme=light] {
+  color-scheme: light;
+  --paper: #f6f7fc;
+  --glass: #fffffff2;
+  --ink: #18192c;
+  --tile: #fff;
+  --line: #e3e4f0;
+  --field: #f3f4fa;
+  --muted: #62667e;
+  --violet: #6130d3;
+  --soft: #eee9ff;
+  --good: #0a774e;
+  --bad: #b33150;
+  --shadow: 0 3px 12px #24245808;
 }
 header, .raised header, #mobile, .raised #mobile {
-  background: #0d0d16ed;
+  background: var(--glass);
   backdrop-filter: blur(22px);
-  border-color: #ffffff14;
+  border-color: var(--line);
 }
+footer, dialog:not(.qr-only), dialog:not(.qr-only) .panel-top {
+  background: var(--tile);
+}
+dialog:not(.qr-only) {
+  --line: #343648;
+  border-radius: 22px;
+}
+dialog.drawer:not(.qr-only) {border-radius: 22px 0 0 22px}
+.brand em, .browse-link, #mobile button:first-child {color: var(--violet)}
 .bar .search, .sort, .views {
-  background: #ffffff08;
-  border-color: #ffffff1c;
+  background: var(--field);
+  border-color: var(--line);
+  border-radius: 13px;
+}
+.bar .search input::placeholder {color: var(--muted)}
+.bar .search:focus-within {border-color: var(--violet); box-shadow: 0 0 0 3px #7041ef23}
+.bar .appearance {display: inline-flex; border-radius: 50%}
+.appearance[aria-pressed=true] .sun, .appearance[aria-pressed=false] .moon {display: none}
+.primary, .flight.cart {
+  background: linear-gradient(115deg,#8652fa,#6130df);
+  box-shadow: inset 0 1px #ffffff36, 0 4px 14px #6039eb20;
+}
+.sign {border-radius: 13px}
+[data-theme=light] :is(.stepper button,kbd,.sort select,form input,.amount-field) {
+  color: var(--ink);
+  background: var(--field);
+  border-color: var(--line);
+}
+[data-theme=light] :is(.stock-toggle,.sort,.views,#total,.info,.pay-hint,#mobile button:not(:first-child)) {color: var(--muted)}
+[data-theme=light] :is(.navlink,.square,.stepper button,.soft,.outline,.qty button):hover:not(:disabled),
+[data-theme=light] :is(.soft,.qty) {background: var(--soft); color: var(--violet)}
+[data-theme=light] dialog:not(.qr-only) {--line: #dedfeb}
+[data-theme=light] .stock-toggle span {background: #c2c5d4}
+[data-theme=light] .stock-toggle input:checked + span {background: var(--accent)}
+[data-theme=light] .error:not(:empty) {background: #fff0f3}
+[data-theme=light] .skeleton {background-image: linear-gradient(105deg,#eeeff8,white,#eeeff8)}
+[data-theme=light] .shiny-text {background: none !important; -webkit-text-fill-color: currentColor}
+[data-theme=light] .shiny-text__glow {display: none}
+[data-theme=light] #toast {color: white}
+[data-theme=light] .stepper button {background: var(--tile)}
+[data-theme=light] .stepper button:disabled {opacity: .58}
+[data-theme=light] .stepper button:hover:not(:disabled) {background: var(--soft)}
+[data-theme=light] .views button[aria-pressed=true] {color: var(--violet)}
+[data-theme=light] .category-strip > .square {background: var(--tile)}
+[data-theme=light] .pay-methods button {border-color: var(--line)}
+[data-theme=light] .pay-methods button[aria-pressed=true] {border-color: var(--violet)}
+[data-theme=light] .browse-link:hover {color: var(--ink)}
+[data-theme=light] .save {color: #777d98}
+[data-theme=light] .save[aria-pressed=true] {color: #d33363}
+
+/* The banner artwork is a local asset, with the copy and link in the DOM. */
+.hero {margin-top: clamp(16px, 2vw, 28px); --gap: 16px}
+.showcase {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 48% 130%, #a561ff99, transparent 56%),
+    linear-gradient(112deg,#291273,#5933ec 58%,#5c35ec);
+  border-radius: 26px;
+  color: white;
+  box-shadow: 0 10px 30px #4121bf18;
+  container-type: inline-size;
+}
+.showcase::before, .showcase::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid #ffffff21;
+  width: 67%;
+  height: 220%;
+  top: -157%;
+  left: -22%;
+  transform: rotate(-24deg);
+  z-index: -2;
+}
+.showcase::after {top: -152%; left: -19%}
+.showcase-art {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 51%;
+  height: auto;
+  mask-image: linear-gradient(90deg,transparent,#000 12%);
+}
+.intro {
+  padding: 2.7cqw 4cqw;
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  min-height: 26.8cqw;
+}
+.kicker {
+  font: 750 clamp(10px, 1cqw, 13px) DM, sans-serif;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: .15em;
+  color: #eeeaff;
+}
+.kicker .i {color: #ffda81; fill: #ffcb5d; width: 17px}
+.intro h2 {
+  font-size: 4.5cqw;
+  letter-spacing: -.045em;
+  margin: 1cqw 0 2cqw;
+  line-height: 1.075;
+}
+.shop-now {
+  font-size: clamp(14px,1.3cqw,17px);
+  padding: 0 1.45em;
+  gap: 16px;
+  height: 3em;
+  background: white;
+  color: #382080;
   border-radius: 14px;
+  font-weight: 800;
+  box-shadow: 0 5px 14px #220d6b33;
 }
-.primary {
-  background: linear-gradient(115deg,#9154f6,#6835db);
-  box-shadow: inset 0 1px #ffffff36,0 4px 18px #5e2bbc30;
+.shop-now .i {transition: translate .2s}
+.shop-now:hover .i {translate: 3px}
+.shortcuts {
+  margin: 16px 0 30px;
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  gap: var(--gap);
 }
-.sign {border-radius: 24px}
-.hero {margin-top: clamp(22px,3vw,44px)}
-#headline {font-size: clamp(22px,2.6vw,38px)}
-.shelf-head {margin-bottom: clamp(16px,1.7vw,26px)}
+.shortcuts button {
+  --tone: #9672ff;
+  gap: 13px;
+  font-weight: 700;
+  font-size: 16px;
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--tile);
+  box-shadow: var(--shadow);
+}
+.shortcuts button:nth-child(2) {--tone: #508dff}
+.shortcuts button:nth-child(3) {--tone: #f15d91}
+.shortcuts button:nth-child(4) {--tone: #23bb9f}
+.shortcuts span {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: color-mix(in srgb, var(--tone) 78%, white);
+}
+[data-theme=light] .shortcuts span {color: color-mix(in srgb,var(--tone) 82%,black)}
+.shortcuts span .i {width: 23px; height: 23px; stroke-width: 2}
+.shortcuts button > .i {margin-left: auto; color: var(--muted); width: 17px}
+.shortcuts button:hover {border-color: var(--tone)}
+.shelf-head {margin-bottom: 16px}
+#headline, .toolbar h2 {font-size: clamp(22px,2vw,28px); letter-spacing: -.042em}
 .pass.spotlight-card {padding: 0; box-shadow: none}
 .pass .spotlight-card__light {z-index: 1; mix-blend-mode: screen}
 .pass .spotlight-card__edge {z-index: 2}
-.pass-go {backdrop-filter: blur(14px)}
-.browse-link {color: #cfb8ff}
-.stepper button {background: #ffffff09; border: 1px solid #ffffff20}
-.category-strip::before,.docked .category-strip::before {background: var(--paper)}
-.chip[aria-pressed=true] {color: #d1baff}
-.chip::after {background: linear-gradient(90deg,#8661ff,#dbaaff)}
-.card {
-  background: linear-gradient(145deg,#1e1e29,#15151e 78%);
-  border: 1px solid #ffffff14;
-  border-radius: 20px;
-  box-shadow: inset 0 1px #ffffff05,0 8px 22px #0002;
+.rail:not([data-count-plans="1"]) .pass {aspect-ratio: 1.96; min-height: 124px}
+.pass-face {padding: 5.3cqw}
+.pass-name {width: 58%; font-size: 7.1cqw; margin-top: 2.1cqw}
+.pass-name.compact-name {font-size: 5.8cqw; -webkit-line-clamp: 2}
+.pass-base b {font-size: max(14px,5.25cqw)}
+.pass-base span span {font-size: max(11px,3.6cqw); margin-top: 1px}
+.pass-go {width: 10cqw; height: 10cqw}
+.pass-term {font-size: max(10px,3.35cqw)}
+.pass-go svg {width: 5.5cqw}
+.brand-disc {width: 45%}
+.record {width: 56%; right: -16%; top: -10%}
+.record span {inset: 28%}
+@media(min-width:1150px) {
+  .rail[data-count-plans="3"] .pass {aspect-ratio: 2.15}
+  .rail:not([data-count-plans="1"],[data-count-plans="2"],[data-count-plans="3"]) .pass {
+    flex-basis: calc((100% - 3 * var(--gap)) / 4);
+  }
 }
-.card:hover, .card:focus-within {
-  border-color: #ae88ff80;
-  box-shadow: 0 10px 32px #07061180;
+.category-strip {border: 0}
+.category-strip::before,.docked .category-strip::before {background: var(--paper)}
+#categories {gap: 8px}
+.chip,.chip[aria-pressed=true] {
+  height: 40px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  border-radius: 30px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.chip[aria-pressed=false] {color: var(--muted)}
+.chip::after {display: none}
+.chip[aria-pressed=true] {color: white; background: var(--accent); border-color: var(--accent)}
+.card {
+  background: var(--tile);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.card:hover, .card:focus-within {border-color: var(--violet); box-shadow: 0 9px 24px #4029a315}
+.card .price-row {border-color: var(--line)}
+.card .soft.add {background: var(--accent); color: white; border-radius: 12px}
+.card .soft.add:hover:not(:disabled) {color: white; background: #5726d1}
+.card .soft.add:disabled {background: var(--field); color: var(--muted)}
+.stock.out {color: var(--bad)}
+.plan-detail {background: var(--field); border-radius: 16px; padding: 16px; overflow-wrap: anywhere}
+.plan-detail h3 {margin-bottom: 3px}
+.plan-detail + .between {flex-wrap: wrap; gap: 6px; font-size: 14px}
+.plan-detail ~ .info {line-height: 1.65}
+
+@media(max-width:990px) {
+  .shortcuts {gap: 10px}
+  .shortcuts button {padding: 12px; gap: 8px; font-size: 14px}
+  .intro {padding-block: 2.3cqw}
+}
+@media(max-width:760px) {
+  dialog:not(.qr-only), dialog.drawer:not(.qr-only) {border-radius: 22px 22px 0 0}
+  .bar nav {gap: 4px}
+  .bar .appearance {width: 34px; height: 36px}
+  .hero {--gap: 11px}
+  .showcase {border-radius: 20px}
+  .intro {padding: 5cqw; min-height: 43cqw}
+  .showcase-art {width: 61%; right: -4%; mask-image: linear-gradient(90deg,transparent,black 13%),linear-gradient(0deg,transparent,black 9% 91%,transparent); mask-composite: intersect}
+  .intro h2 {font-size: 5.65cqw; margin: 1.4cqw 0 3cqw}
+  .kicker {font-size: 1.9cqw; gap: 5px}
+  .kicker .i {width: 13px; height: 14px}
+  .shop-now {height: 36px; font-size: 13px; border-radius: 10px; gap: 10px}
+  .shop-now .i {width: 16px}
+  .shortcuts {margin: 12px 0 22px; gap: 8px}
+  .shortcuts button {flex-direction: column; font-size: 12px; border-radius: 14px; padding: 10px 0; gap: 6px}
+  .shortcuts button > .i {display: none}
+  .shortcuts span {width: 34px; height: 34px; border-radius: 10px}
+  .shortcuts span .i {width: 20px; height: 20px}
+  .shelf-head {gap: 9px; margin-bottom: 12px}
+  .chip,.chip[aria-pressed=true] {font-size: 13px; height: 36px; padding: 0 12px}
+  #headline, .toolbar h2 {font-size: 20px}
+  .toolbar {margin-top: 16px}
+  .card {border-radius: 16px}
+  #catalog {padding-top: 18px}
+  .pass {flex-basis: 44%}
 }
 @media(max-width:600px) {
-  .card {border-radius: 16px}
-  .shelf-head {gap: 9px}
-  .pass {flex-basis: 80%}
+  .showcase-art {width: 59%; right: -4%}
+  .intro {min-height: 45cqw; padding-inline: 5cqw}
+  .intro h2 {font-size: 6cqw; margin: 2.5cqw 0 4cqw}
+  .kicker {font-size: max(8px, 2.5cqw); letter-spacing: .085em}
+  .pass {flex-basis: 71%; min-width: min(240px, 90%)}
+  .pass-term {font-size: max(9px,3.5cqw)}
+  .pass-base b {font-size: max(14px, 5.5cqw)}
+  .pass-base small {font-size: 10px}
+  .pass-name.compact-name {-webkit-line-clamp: 2; font-size: 6cqw}
+  .pass-go {width: 11cqw; height: 11cqw}
+}
+@media(max-width:380px) {
+  .shortcuts button {font-size: 11px}
+  .bar nav {gap: 0}
+  .bar .appearance {width: 30px}
+  .shop-now {height: 32px; padding: 0 13px; font-size: 12px}
+  #headline, .toolbar h2 {font-size: 17px}
+  .stepper button {width: 30px; height: 30px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .showcase-art {animation: drift 4s ease-in-out alternate 2}
+  @keyframes drift {to {scale: 1.018}}
 }
