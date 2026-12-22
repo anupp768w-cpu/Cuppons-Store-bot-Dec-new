@@ -134,7 +134,7 @@ REG: dict[str, dict] = {
         "title": "Restock alert (sent to all users)", "group": "Alerts",
         "vars": {"brand": "logo emoji", "name": "product name", "price": "current price", "stock": "items in stock", "max": "max per order"},
         "text": (
-            "{e_bell} <b>Back in stock</b>\n\n"
+            "{e_fire} <b>Back in stock</b>\n\n"
             "<blockquote>{brand} <b>{name}</b>\n"
             "Price  <b>{price}</b>\n"
             "Available  {stock}</blockquote>\n\n"
@@ -171,10 +171,10 @@ REG: dict[str, dict] = {
         "vars": {"brand": "logo emoji", "name": "product name", "added": "items just added (e.g. 25)", "total": "total available now",
                  "price": "current price", "max": "max per order"},
         "text": (
-            "{e_siren} <b>Stock Alert!</b>\n\n"
+            "{e_fire} <b>Stock Alert!</b>\n\n"
             "Product: {brand} <b>{name}</b>\n"
-            "New stock added: <b>+{added}</b>\n"
-            "Total available: <b>{total}</b>\n\n"
+            "{e_gift} New stock added: <b>+{added}</b>\n"
+            "{e_success} Total available: <b>{total}</b>\n\n"
             "Tap below to buy now, or stop future alerts."
         ),
         "buttons": {"buy": ("Buy {name}", "Opens the product ({name}, {price}, {total} work)"),

@@ -6,8 +6,8 @@
   * Stock Added!         (when the supplier stock of a product goes up)
   * Hourly Stock Status  (full stock list, every hour)
 
-Everything uses animated premium emoji (<tg-emoji>). Slots are filled by the admin with /feedemoji; until a slot is
-filled a normal emoji is shown, so nothing ever breaks. Settings live in the DB (settings key "feed_cfg"), no redeploy needed.
+Stock and welcome posts use the store's animated theme by default. Admins can override icons with /feedemoji.
+Unmapped icons fall back to normal emoji. Settings live in the DB (settings key "feed_cfg").
 
 Admin commands:  /setfeed  ·  /feed  ·  /feedemoji  ·  /feedtest
 """
@@ -46,13 +46,25 @@ SLOTS = {
     "ok": ("✅", "Green tick after Delivered"),
     "gem": ("💎", "Wallet Topped Up title icon"),
     "bank": ("🏦", "'via method' icon"),
-    "rocket": ("🚀", "Instant credit / Welcome rocket"),
-    "party": ("🎉", "New member title icon"),
-    "bag": ("🛍", "Shopping bag after member title"),
-    "member": ("👤", "Icon before the new member's name"),
-    "chart": ("📊", "Hourly Stock Status icon"),
-    "box": ("📦", "Total available icon"),
-    "restock": ("🔄", "Stock Added title icon"),
+    "rocket": ("🚀", "Instant credit icon"),
+    "welcome": ("⭐", "New member title icon"),
+    "celebrate": ("🎉", "Welcome sign-off"),
+    "community": ("👥", "Member count"),
+    "summary": ("📊", "Stock status title"),
+    "added": ("🎁", "Stock added / total available"),
+    "drop": ("🔥", "Stock Added title"),
+    "available": ("✅", "Available now"),
+}
+
+# Keep the original bulk order and accept the old command names. Separate keys
+# let the new design take effect without deleting saved icons from the old feed.
+LEGACY_SLOTS = {
+    "party": "welcome", "bag": "celebrate", "member": "community",
+    "chart": "summary", "box": "added", "restock": "drop",
+}
+ALERT_THEME = {
+    "welcome": "star", "celebrate": "party", "community": "group",
+    "summary": "list", "added": "gift", "drop": "fire", "available": "success",
 }
 
 CFG: dict = {
@@ -83,12 +95,19 @@ def esc(x) -> str:
     return html.escape(str(x), quote=False)
 
 
+def _emoji_id(slot: str) -> str | None:
+    override = (CFG["emoji"] or {}).get(slot)
+    if override or slot not in ALERT_THEME or not CFG.get("use_alert_theme", True):
+        return override
+    return T.emoji_id(ALERT_THEME[slot])
+
+
 def e(slot: str) -> str:
     """Premium emoji for a slot (plain emoji when not set / animated emoji is off)."""
     g = SLOTS[slot][0]
-    cid = (CFG["emoji"] or {}).get(slot)
+    cid = _emoji_id(slot)
     if cid and T.CE["on"]:
-        T.FALLBACK[cid] = g
+        T.FALLBACK.setdefault(cid, g)
         return f'<tg-emoji emoji-id="{cid}">{g}</tg-emoji>'
     return g
 
@@ -198,25 +217,25 @@ def t_topup(uid, amount, method: str) -> str:
 def t_join(name: str, total) -> str:
     n = (name or "Someone").strip()[:24]
     return (
-        f"{e('party')} <b>New member joined {esc(C.BOT_NAME)}!</b> {e('bag')}\n\n"
-        f"{e('member')} {esc(n)} just joined!\n"
-        f"Members: {total:,}\n\n"
-        f"Welcome to the family! {e('rocket')}"
+        f"{e('welcome')} <b>New member joined {esc(C.BOT_NAME)}!</b>\n\n"
+        f"{esc(n)} just joined!\n"
+        f"{e('community')} Members: {total:,}\n\n"
+        f"Welcome to the family! {e('celebrate')}"
     )
 
 
 def t_stock_one(p: dict, added: int) -> str:
     return (
-        f"{e('restock')} <b>Stock Added!</b>\n\n"
+        f"{e('drop')} <b>Stock Added!</b>\n\n"
         f"{(brand(p) + ' ' + esc(pname(p))).strip()}\n"
-        f"{e('box')} +{added:,} added · <b>{p['stock']:,}</b> in stock\n\n"
-        f"{e('bolt')} <b>Available now</b> {e('ok')}"
+        f"{e('added')} +{added:,} added · <b>{p['stock']:,}</b> in stock\n\n"
+        f"{e('available')} <b>Available now</b>"
     )
 
 
 def t_stock_many(items: list) -> str:
     lines = "\n".join(f"{brand(p)} {esc(pname(p))}: +{a:,} (now {p['stock']:,})".strip() for p, a in items)
-    return f"{e('restock')} <b>Stock Added!</b>\n\n<blockquote>{lines}</blockquote>\n\n{e('bolt')} <b>Available now</b> {e('ok')}"
+    return f"{e('drop')} <b>Stock Added!</b>\n\n<blockquote>{lines}</blockquote>\n\n{e('available')} <b>Available now</b>"
 
 
 def t_hourly(prods: dict) -> list[str]:
@@ -226,8 +245,8 @@ def t_hourly(prods: dict) -> list[str]:
         s = max(int(p.get("stock", 0)), 0)
         total += s
         lines.append(f"{brand(p)} {esc(pname(p))}: {s:,} in stock".strip())
-    head = f"{e('chart')} <b>{'Hourly Stock Status' if int(CFG.get('every_min', 60)) == 60 else 'Stock Status'}</b>"
-    foot = f"{e('box')} <b>Total available:</b> {total:,}"
+    head = f"{e('summary')} <b>{'Hourly Stock Status' if int(CFG.get('every_min', 60)) == 60 else 'Stock Status'}</b>"
+    foot = f"{e('added')} <b>Total available:</b> {total:,}"
     chunks, cur, size = [], [], 0
     for ln in lines:
         vis = len(re.sub(r"<[^>]+>", "", ln)) + 1
@@ -394,7 +413,7 @@ async def start(bot: Bot, db, get_products, is_admin, notify_admins):
     _BOT["b"] = bot
     await _load()
     cfg_emoji = CFG.get("emoji") or {}
-    CFG["emoji"] = {k: v for k, v in cfg_emoji.items() if k in SLOTS}
+    CFG["emoji"] = {k: v for k, v in cfg_emoji.items() if k in SLOTS or k in LEGACY_SLOTS}
     _q = asyncio.Queue(maxsize=300)
     for coro in (_worker(bot), hourly_loop(), stock_loop()):
         t = asyncio.create_task(coro)
@@ -432,7 +451,7 @@ async def cmd_setfeed(m: Message, command: CommandObject):
 def _panel():
     on = lambda k: "On" if CFG.get(k) else "Off"  # noqa: E731
     chat = f"<code>{CFG['chat']}</code>" + (f" · topic <code>{CFG['topic']}</code>" if CFG.get("topic") else "") if CFG.get("chat") else "not set → send /setfeed in your group"
-    set_n = sum(1 for s in SLOTS if (CFG["emoji"] or {}).get(s))
+    set_n = sum(1 for s in SLOTS if _emoji_id(s))
     text = (
         "<b>Group feed</b>\n<blockquote>"
         f"Group  {chat}\n"
@@ -562,9 +581,17 @@ async def cmd_feedemoji(m: Message, command: CommandObject):
     em = CFG.setdefault("emoji", {})
     if arg.lower() == "reset":
         em.clear()
+        CFG["use_alert_theme"] = False
         await _save()
         return await m.answer("Feed emoji reset to normal emoji.")
+    if arg.lower() == "theme":
+        for slot in ALERT_THEME:
+            em.pop(slot, None)
+        CFG["use_alert_theme"] = True
+        await _save()
+        return await m.answer("Stock and welcome posts now use the store theme.")
     first = arg.split(None, 1)[0].lower() if arg else ""
+    first = LEGACY_SLOTS.get(first, first)
     if first in SLOTS and ids:  # /feedemoji cart <one premium emoji>
         em[first] = ids[0]
         await _save()
@@ -575,7 +602,7 @@ async def cmd_feedemoji(m: Message, command: CommandObject):
             em[slot] = cid
             done.append(slot)
         await _save()
-        miss = [s for s in SLOTS if s not in em]
+        miss = [s for s in SLOTS if not _emoji_id(s)]
         return await m.answer(f"<b>{len(done)} slot(s) set</b>: " + " ".join(e(s) for s in done)
                               + (f"\nStill plain: {', '.join(miss)}" if miss else "\nAll slots set. Check with /feedtest"))
     lines = [f"{i}. <code>{s}</code> {e(s)}  {esc(lbl)}" for i, (s, (_g, lbl)) in enumerate(SLOTS.items(), 1)]
@@ -583,6 +610,7 @@ async def cmd_feedemoji(m: Message, command: CommandObject):
         "<b>Feed premium emoji</b>\n" + "\n".join(lines) + "\n\n"
         f"<b>Set all at once:</b> send <code>/feedemoji</code> followed by {len(SLOTS)} premium emoji in the order above (one message).\n"
         "<b>Set one:</b> <code>/feedemoji cart 🛒</code> (use a premium emoji)\n"
+        "Restore stock and welcome icons with <code>/feedemoji theme</code>\n"
         "<b>Reset:</b> <code>/feedemoji reset</code>\n"
         "Tip: you need Telegram Premium to send premium emoji, and the bot owner must have Premium for them to animate."
     )
