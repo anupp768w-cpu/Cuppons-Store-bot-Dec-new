@@ -243,5 +243,6 @@ def program_text(stats, balance, link):
         f"{page_emoji('star')} <b>How to earn</b>\n"
         "1. Share your link with a new friend.\n"
         "2. They solve the Mini App CAPTCHA, join the required chats and confirm membership.\n"
-        "3. Once the invite passes our checks, your reward balance updates automatically."
+        "3. Once the invite passes our checks, your reward balance updates automatically.\n"
+        "4. Your referral balance is automatically applied to every eligible purchase."
     )

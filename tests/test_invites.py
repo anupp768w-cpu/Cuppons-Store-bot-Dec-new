@@ -293,7 +293,10 @@ class InviteTests(AioHTTPTestCase):
         self.assertNotIn(user["invite_alias"],text)
         for term in ("How to earn", "CAPTCHA", "USDT", "Active referrals"):
             self.assertIn(term,text)
-        self.assertTrue(text.endswith("3. Once the invite passes our checks, your reward balance updates automatically."))
+        self.assertEqual(text.splitlines()[-2:], [
+            "3. Once the invite passes our checks, your reward balance updates automatically.",
+            "4. Your referral balance is automatically applied to every eligible purchase.",
+        ])
         for term in ("₹", "%", "How much bonus", "Plan", "unused credit", "Duplicate invites"):
             self.assertNotIn(term,text)
 
