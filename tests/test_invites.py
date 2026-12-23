@@ -52,6 +52,48 @@ class InviteTests(AioHTTPTestCase):
         await self.post(init=raw,answer="abc234")
         self.next_step.assert_awaited_once()
 
+    async def test_referral_announcement_only_for_successful_captcha_write(self):
+        self.next_step.side_effect = main.invite_captcha_passed
+        self.db.get_user.return_value = {"captcha_hash": invites.digest(123, "ABC234"),
+                                         "first_name": "Guest", "username": "guest123"}
+        self.db._req.side_effect = [[{"tg_id": 123}], [], [{"tg_id": 123}], []]
+        with (patch.object(main, "is_admin", return_value=False),
+              patch.object(main.feed, "new_member", AsyncMock()) as announce,
+              patch.object(main, "invite_join_prompt", AsyncMock()) as prompt):
+            raw = self.signed()
+            await self.post(init=raw, answer="wrong")
+            await self.post(init=raw, answer="ABC234")  # expired or superseded challenge
+            announce.assert_not_called()
+            prompt.assert_not_awaited()
+            response = await self.post(init=raw, answer="abc234")
+            self.assertTrue((await response.json())["ok"])
+            await self.post(init=raw, answer="abc234")  # stale replay
+            announce.assert_awaited_once_with("Guest")
+            prompt.assert_awaited_once_with(self.app["bot"], 123)
+            self.assertTrue(all(c.kwargs["params"]["captcha_ok"] == "eq.false"
+                                for c in self.db._req.await_args_list))
+
+    async def test_signup_feed_respects_invite_gate(self):
+        u = SimpleNamespace(id=456, username="guest", first_name="Guest", is_bot=False)
+        event = main.Message(message_id=1, date=1, chat={"id":456, "type":"private"}, text="/start")
+        handler = AsyncMock()
+        with (patch.object(main, "db", self.db), patch.object(main, "is_admin", return_value=False),
+              patch.object(main, "notify_new_user", AsyncMock()) as admin,
+              patch.object(main, "_is_new", return_value=True), patch.object(main.C, "FORCE_JOIN", False),
+              patch.object(main.C, "MAINTENANCE", False), patch.object(main,"invite_gate",AsyncMock()) as gate,
+              patch.object(main.feed, "new_member", AsyncMock()) as announce):
+            for row in ({"invite_owner":123}, {"invite_owner":123,"captcha_ok":True},
+                        {"captcha_ok":True, "invite_risk":"repeat_browser"},
+                        {"invite_owner":123,"captcha_ok":True,"verified_at":"now"}, {}):
+                with patch.object(main, "_announced", set()):
+                    self.db.upsert_user.return_value = row
+                    await main.UserMW()._run(handler, event, {"event_from_user":u})
+                    if row:
+                        announce.assert_not_called()
+            self.assertEqual(gate.await_count, 2)
+            self.assertEqual(admin.call_count, 5)
+            announce.assert_called_once_with("Guest")
+
     async def test_registration(self):
         u = SimpleNamespace(id=42)
         await invites.register(self.db,u,"123456")
@@ -251,7 +293,7 @@ class InviteTests(AioHTTPTestCase):
         self.assertNotIn(user["invite_alias"],text)
         for term in ("How to earn", "CAPTCHA", "USDT", "Active referrals"):
             self.assertIn(term,text)
-        self.assertTrue(text.endswith("3. Once the invite passes our checks, your balance updates automatically."))
+        self.assertTrue(text.endswith("3. Once the invite passes our checks, your reward balance updates automatically."))
         for term in ("₹", "%", "How much bonus", "Plan", "unused credit", "Duplicate invites"):
             self.assertNotIn(term,text)
 
@@ -267,9 +309,12 @@ class InviteTests(AioHTTPTestCase):
                     await main.cb_wallet(cb, user, state)
                     text, keys = show.call_args.args[1:3]
                     self.assertIn("0.1259 USDT", text)
-                    self.assertIn("0.50 USDT", text)
+                    if lang == "en":
+                        self.assertIn("Available referral credit: <b>7.01 USDT</b>", text)
+                        self.assertNotIn("0.50 USDT", text)
+                    else:
+                        self.assertIn("0.50 USDT", text)
                     self.assertIn("CryptoBot" if lang == "en" else "CC Payment", text)
-                    self.assertNotIn("7.01", text)
                     self.assertNotIn("Automatic bonus", text)
                     self.assertNotIn("%", text)
                     self.assertEqual([b.callback_data for row in keys.inline_keyboard for b in row],
@@ -284,6 +329,18 @@ class InviteTests(AioHTTPTestCase):
             self.assertEqual(photo, "saved-photo")
             self.assertIn("Top up", keys.inline_keyboard[0][0].text)
             self.assertNotIn("redeem", [b.callback_data for row in keys.inline_keyboard for b in row])
+
+    async def test_available_credit_is_separate_and_precise(self):
+        cb, state = AsyncMock(), AsyncMock()
+        cb.from_user.id = 123
+        user = {"balance": 0, "total_spent": 0, "referral_earned": "2.00"}
+        with patch.object(main, "show", AsyncMock()) as show, patch.dict(main.S.OVR, {}, clear=True):
+            for credit in ("0.00", "0.05", "0.000001"):
+                await main.cb_wallet(cb, dict(user, bonus_credit=credit), state)
+                text = show.call_args.args[1]
+                self.assertIn("Cash balance: <b>0.00 USDT</b>", text)
+                self.assertIn(f"Available referral credit: <b>{credit} USDT</b>", text)
+                self.assertNotIn("2.00 USDT", text)
 
     async def test_no_usage_guide_in_order_or_settings(self):
         from decimal import Decimal

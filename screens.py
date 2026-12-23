@@ -244,13 +244,14 @@ REG: dict[str, dict] = {
     },
     "wallet": {
         "title": "Wallet", "group": "Wallet",
-        "vars": {"balance": "balance (USDT · ₹)", "usdt": "balance in USDT", "inr": "balance in ₹ (e.g. ₹20.00)", "referral": "total referral rewards (USDT)",
+        "vars": {"balance": "balance (USDT · ₹)", "usdt": "balance in USDT", "inr": "balance in ₹ (e.g. ₹20.00)", "referral": "legacy referral earnings (USDT)",
+                 "reward_balance": "available referral credit (USDT)",
                  "spent": "total spent", "rate": "USDT → ₹ rate", "id": "Telegram id"},
         "text": (
             "{e_wallet} <b>My Wallet</b>\n\n"
             "<blockquote>Cash balance: <b>{usdt}</b>\n"
             "Approx. INR value: <b>{inr}</b>\n"
-            "Referral rewards earned: <b>{referral}</b></blockquote>\n\n"
+            "Available referral credit: <b>{reward_balance}</b></blockquote>\n\n"
             "{e_money} Conversion: <b>{rate}</b>\n\n"
             "<b>UPI</b> top-ups are converted once, at this rate. "
             "<b>Binance Pay</b>: send the exact USDT amount shown and it is verified automatically, then credited in full. "
@@ -617,7 +618,7 @@ SAMPLE = {
     "brand": "🔹", "price": "₹120", "usdt": "1.33 USDT", "tiers": "1–19: 1.33 USDT · ₹120\n20–49: 1.33 USDT · ₹120", "stock": "48", "max": "10", "qty": "2", "total": "2.67 USDT · ₹240", "after": "3.33 USDT · ₹300", "short": "2.00 USDT · ₹180",
     "order_id": "OD240611A1B2", "old": "1.67 USDT · ₹150", "new": "1.33 USDT · ₹120", "drop": "20", "rate": "1 USDT = ₹90", "id": "123456789",
     "info": "Contact support to add funds.", "amount": "₹250", "credit": "2.78", "minutes": "15", "ref": "DP240611ABC123",
-    "payid": "123456789", "usdt": "6.00 USDT", "inr": "₹600.00", "referral": "0.50 USDT", "page": "1", "product": "Netflix Premium", "paid_label": "Paid", "paid": "2.67 USDT · ₹240", "status": "Completed",
+    "payid": "123456789", "usdt": "6.00 USDT", "inr": "₹600.00", "referral": "0.50 USDT", "reward_balance": "0.05 USDT", "page": "1", "product": "Netflix Premium", "paid_label": "Paid", "paid": "2.67 USDT · ₹240", "status": "Completed",
     "q": "netflix", "n": "3", "more": "", "reason": "This product is temporarily unavailable.", "added": "2.78 USDT (₹250)", "min": "10", "max": "10,000",
     "group": "Cuppons Store Community", "members": "6,498",
     "coupon": "SPOT-3M-AB12-CD34", "hours": "24", "reward": "Spotify Premium 3 Months", "when": "11 Jun 2026, 14:30 UTC", "percent": "10", "invited": "5", "earned": "1.33 USDT · ₹120", "link": "https://t.me/yourbot?start=ref_c4af8e976391b4fdbaa46d15903c99b87",

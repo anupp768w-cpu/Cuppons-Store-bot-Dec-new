@@ -173,7 +173,8 @@ def setup(app, db, verify_webapp, next_step):
             if valid and "invite_alias" in row:
                 fields.update(referral_signals(request, body))
             if await patch(fields) and valid:
-                await next_step(request.app["bot"], uid)
+                name = row.get("first_name") or row.get("username") or "Someone"
+                await next_step(request.app["bot"], uid, name)
                 return web.json_response({"ok": True})
         return web.json_response({"error": "Incorrect or expired code. Refresh for a new image."})
 
@@ -234,7 +235,7 @@ def program_text(stats, balance, link):
     modern = stats.get("version", 0) >= 63
     return (
         f"{page_emoji('money')} <b>Refer &amp; Earn</b>\n"
-        "Bring a friend to the store and earn USDT for your next purchase.\n\n"
+        "Earn shopping credit for eligible purchases. Your cash balance stays separate.\n\n"
         f"<blockquote>{page_emoji('gift')} Per verified invite   <b>{amount(C.INVITE_REWARD)}</b>\n"
         f"{page_emoji('pay')} Reward balance   <b>{amount(stats.get('available', balance))}</b>\n"
         f"{page_emoji('group')} {'Active' if modern else 'Verified'} referrals   <b>{stats['verified']}</b></blockquote>\n\n"
@@ -242,5 +243,5 @@ def program_text(stats, balance, link):
         f"{page_emoji('star')} <b>How to earn</b>\n"
         "1. Share your link with a new friend.\n"
         "2. They solve the Mini App CAPTCHA, join the required chats and confirm membership.\n"
-        "3. Once the invite passes our checks, your balance updates automatically."
+        "3. Once the invite passes our checks, your reward balance updates automatically."
     )

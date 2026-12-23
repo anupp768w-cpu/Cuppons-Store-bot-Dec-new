@@ -504,11 +504,12 @@ class UserMW(BaseMiddleware):
             ):
                 await data["state"].clear()
             data["dbuser"] = row
-            # v51: announce a brand-new user HERE (before force-join can stop the update), not only inside /start
+            # Admin signup alerts stay immediate. The CAPTCHA endpoint announces referred users.
             if not is_admin(u.id) and u.id not in _announced and _is_new(row):
                 _announced.add(u.id)
                 spawn(notify_new_user(event.bot, u, code or ""))
-                spawn(feed.new_member(u.first_name or u.username or "Someone"))  # group feed: "New member joined"
+                if not row.get("invite_owner") and not row.get("captcha_ok"):
+                    spawn(feed.new_member(u.first_name or u.username or "Someone"))
             lg = row.get("lang") or USER_LANG.get(u.id) or "en"
             S.LANG.set(lg if lg in TR_ALL else "en")
             ALERTS_OFF[u.id] = bool(row.get("alerts_off"))
@@ -721,7 +722,8 @@ async def cb_wallet(cb: CallbackQuery, dbuser: dict, state: FSMContext):
     bal = Decimal(str(dbuser["balance"]))
     text = S.render("wallet", C.BOT_NAME, balance=both(bal, up=False), usdt=usdt(bal),
                     inr="₹" + inr((bal * RATE["inr"]).quantize(Decimal("0.01"), rounding=ROUND_DOWN)),
-                    referral=usdt(Decimal(str(dbuser.get("referral_earned") or 0))), spent=both(dbuser["total_spent"]),
+                    referral=usdt(Decimal(str(dbuser.get("referral_earned") or 0))),
+                    reward_balance=credit_usdt(dbuser.get("bonus_credit") or 0), spent=both(dbuser["total_spent"]),
                     rate=f"1 USDT = ₹{RATE['inr'].normalize():f}", id=cb.from_user.id)
     await show(cb, text, kb(
         [sb("wallet", "add", "dep", "success")],
@@ -5114,6 +5116,14 @@ async def watch_invites(bot):
             await asyncio.sleep(300)
 
 
+async def invite_captcha_passed(bot, uid, name):
+    # Only the successful conditional CAPTCHA update reaches this callback.
+    # Retrying a membership check must not announce this user again.
+    if not is_admin(uid):
+        spawn(feed.new_member(name))
+    await invite_join_prompt(bot, uid)
+
+
 async def invite_join_prompt(bot, uid):
     try:
         missing = await fj_missing(bot, uid, strict=True)
@@ -5178,7 +5188,7 @@ async def invite_gate(event, u, row):
     spawn(db.mark_join(u.id))
     if reward:
         with suppress(Exception):
-            await bot.send_message(owner, f"<b>✓ Invite verified</b>\n\n+ <b>{invites.amount(reward)}</b>",
+            await bot.send_message(owner, f"<b>✓ Invite verified</b>\n\n+ <b>{invites.amount(reward)}</b> in referral credit",
                                    reply_markup=kb([btn("View rewards", "ref")]))
     if not reward and not row.get("invite_alias"):
         # Legacy deployments may leave a denied guest pending. Preserve shop access.
@@ -6460,7 +6470,7 @@ def main():
 
     app = web.Application()
     app["bot"] = bot
-    invites.setup(app, db, WEB.verify_webapp, invite_join_prompt)
+    invites.setup(app, db, WEB.verify_webapp, invite_captcha_passed)
     if WEB.enabled():  # v47: the website is served at "/" (health check still answers 200 there) + /health
         WEB.setup(app, db=db, supplier=api, get_products=get_products, markup=markup, qty_limit=qty_limit, item_text=_item_text,
                   notify_admins=notify_admins, is_admin=is_admin, bot=bot, feed_purchase=feed.purchase, rzp=rzp, rzp_enabled=rzp_enabled,
