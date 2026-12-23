@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- A set of layered, translucent store icons. Each scene uses the same polished edge. -->
+  <defs>
+    <linearGradient id="rim" x2=".65" y2="1">
+      <stop stop-color="white"/><stop offset=".33" stop-color="#fff" stop-opacity=".33"/>
+      <stop offset=".6" stop-color="white" stop-opacity=".08"/><stop offset="1" stop-color="white" stop-opacity=".89"/>
+    </linearGradient>
+    <linearGradient id="glaze" x2="0.24" y2="1">
+      <stop stop-color="white" stop-opacity=".76"/><stop offset=".23" stop-color="white" stop-opacity=".23"/>
+      <stop offset=".53" stop-color="#fff" stop-opacity=".02"/><stop offset=".86" stop-color="white" stop-opacity=".12"/>
+      <stop offset="1" stop-color="white" stop-opacity=".52"/>
+    </linearGradient>
+    <linearGradient id="silver" x2=".28" y2="1">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#edfcff"/><stop offset="1" stop-color="#a2dcff"/>
+    </linearGradient>
+    <linearGradient id="azure" x2=".95" y2=".83">
+      <stop stop-color="#bbfbff"/><stop offset=".24" stop-color="#4ddcff"/><stop offset=".68" stop-color="#407aff"/><stop offset="1" stop-color="#7242f6"/>
+    </linearGradient>
+    <linearGradient id="ocean" x2=".5" y2="1">
+      <stop stop-color="#70eaff"/><stop offset=".48" stop-color="#5882ff"/><stop offset="1" stop-color="#3321ba"/>
+    </linearGradient>
+    <linearGradient id="berry" x2=".85" y2=".95">
+      <stop stop-color="#f1a5ff"/><stop offset=".56" stop-color="#ae55ff"/><stop offset="1" stop-color="#6722e4"/>
+    </linearGradient>
+    <linearGradient id="peach" x2=".7" y2="1">
+      <stop stop-color="#ffe797"/><stop offset=".5" stop-color="#ffab33"/><stop offset="1" stop-color="#ff584c"/>
+    </linearGradient>
+    <linearGradient id="coral" x2=".24" y2="1">
+      <stop stop-color="#ffbd81"/><stop offset="1" stop-color="#e83d40"/>
+    </linearGradient>
+    <linearGradient id="mint" x2=".7" y2="1">
+      <stop stop-color="#caffeb"/><stop offset=".35" stop-color="#46f5c8"/><stop offset="1" stop-color="#0099b2"/>
+    </linearGradient>
+    <path id="gleam" d="M0-22Q3-3 20 0Q3 3 0 22Q-3 3-20 0Q-3-3 0-22"/>
+    <path id="front" d="M23 45Q24 35 34 35H86Q96 35 96 46L100 96Q101 110 88 110H26Q12 110 14 96Z"/>
+    <rect id="pocket" x="12" y="38" width="96" height="73" rx="18"/>
+    <path id="bubble" d="M15 56Q15 29 46 29H74Q102 29 102 56V70Q102 93 76 93H52L31 107Q25 111 26 105L29 91Q15 86 15 66Z"/>
+  </defs>
+  <symbol id="shop" viewBox="0 0 128 128">
+    <g transform="rotate(-10 64 64)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M48 43V30C48 6 86 6 86 30V43" fill="none" stroke="#3d55dc" stroke-width="8"/>
+      <path d="M48 43V30C48 6 86 6 86 30V43" fill="none" stroke="url(#azure)" stroke-width="6"/>
+      <path d="M26 39L42 30H93Q104 30 105 40L115 94Q117 105 94 109L24 106Z" fill="url(#ocean)" stroke="url(#rim)" stroke-width="1.6"/>
+      <path d="M92 37L104 34L114 97L103 87L97 105Z" fill="#211fa7" opacity=".54"/>
+      <path d="M26 39L39 32L98 31L92 37Z" fill="#1c2b8c"/>
+      <use href="#front" fill="url(#azure)" fill-opacity=".86" stroke="url(#rim)" stroke-width="2"/>
+      <use href="#front" fill="url(#glaze)"/>
+      <path d="M26 44L18 96Q17 105 27 106" stroke="#e1fcff" stroke-opacity=".61" stroke-width="2" fill="none"/>
+      <path d="M24 45Q24 36 35 36H85Q94 36 95 44L96 52Q47 52 19 78Z" fill="#fff" opacity=".13"/>
+      <path d="M39 49V34C39 8 78 8 78 34V49" fill="none" stroke="#2249b2" stroke-opacity=".56" stroke-width="10"/>
+      <path d="M39 47V33C39 7 78 7 78 33V47" fill="none" stroke="url(#silver)" stroke-width="7"/>
+      <path d="M37 45V32C37 16 51 11 58 11" fill="none" stroke="#fff" stroke-width="2.2"/>
+      <use href="#gleam" transform="translate(57 78) scale(.94)" fill="#294bcf" opacity=".45"/>
+      <use href="#gleam" transform="translate(57 76) scale(.94)" fill="url(#silver)" stroke="white"/>
+      <use href="#gleam" transform="translate(74 63) scale(.34)" fill="white"/>
+    </g>
+    <use href="#gleam" transform="translate(109 17) scale(.41)" fill="#f0ffff"/>
+    <use href="#gleam" transform="translate(12 51) scale(.26)" fill="#fff"/>
+  </symbol>
+  <symbol id="wallet" viewBox="0 0 128 128">
+    <g transform="rotate(-8 64 64)" stroke-width="2" stroke="url(#rim)">
+      <rect x="12" y="22" width="93" height="83" rx="17" fill="#6e25cd"/>
+      <rect x="23" y="17" width="72" height="63" rx="10" transform="rotate(-14 60 50)" fill="url(#azure)"/>
+      <rect x="30" y="26" width="73" height="58" rx="9" transform="rotate(8 60 50)" fill="url(#berry)"/>
+      <use href="#pocket" fill="url(#berry)" fill-opacity=".87"/>
+      <use href="#pocket" fill="url(#glaze)"/>
+      <path d="M21 55Q23 46 32 46H87" fill="none" stroke="#fff" opacity=".55" stroke-linecap="round" stroke-width="3"/>
+      <rect x="72" y="60" width="45" height="31" rx="12" fill="#6431bb"/>
+      <rect x="72" y="57" width="45" height="31" rx="12" fill="url(#glaze)"/>
+      <circle cx="87" cy="72" r="5.5" fill="white"/>
+    </g>
+  </symbol>
+  <symbol id="orders" viewBox="0 0 128 128">
+    <g stroke="url(#rim)" stroke-linejoin="round" stroke-width="2">
+      <path d="M14 38Q14 33 20 30L58 12Q64 9 70 12L108 30Q114 33 114 38L64 68Z" fill="url(#peach)"/>
+      <path d="M14 35L64 60V117L21 96Q14 92 14 85Z" fill="url(#peach)"/>
+      <path d="M114 35L64 60V117L107 96Q114 92 114 85Z" fill="url(#coral)"/>
+      <path d="M14 35L64 60L114 35V83Q114 93 106 96L64 117L21 96Q14 92 14 85Z" fill="url(#glaze)"/>
+      <path d="M80 16L97 25L48 52V75L31 66V43Z" fill="#fff" fill-opacity=".74"/>
+      <path d="M80 91L101 80" stroke-linecap="round" stroke-width="6" stroke="white"/>
+    </g>
+  </symbol>
+  <symbol id="support" viewBox="0 0 128 128">
+    <g stroke="url(#rim)" stroke-width="2">
+      <use href="#bubble" transform="translate(129 -9) scale(-.89 .97)" fill="url(#azure)"/>
+      <use href="#bubble" transform="translate(-4 7)" fill="url(#mint)" fill-opacity=".93"/>
+      <use href="#bubble" transform="translate(-4 7)" fill="url(#glaze)"/>
+    </g>
+    <g fill="white"><circle cx="34" cy="68" r="6"/><circle cx="54" cy="68" r="6"/><circle cx="74" cy="68" r="6"/></g>
+  </symbol>
+</svg>

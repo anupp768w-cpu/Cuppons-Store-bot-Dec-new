@@ -25,22 +25,17 @@ import { cartControl, cartBadge } from './cart.js';
 import './account.js';
 import { behavior, observeProducts, scrollToTop, showCatalog } from './motion.js';
 
-const systemTheme = matchMedia('(prefers-color-scheme: light)');
 function applyAppearance(light) {
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
   $('.appearance')?.setAttribute('aria-pressed', String(light));
-  $('meta[name="theme-color"]').content = light ? '#f6f7fc' : '#0d0e17';
+  $('meta[name="theme-color"]').content = light ? '#eef2fb' : '#0a0c16';
 }
 actions.appearance = () => {
   const light = document.documentElement.dataset.theme !== 'light';
   save('cupponsLightMode', light);
   applyAppearance(light);
 };
-function syncAppearance() {
-  applyAppearance(read('cupponsLightMode') ?? systemTheme.matches);
-}
-syncAppearance();
-systemTheme.addEventListener('change', syncAppearance);
+applyAppearance(read('cupponsLightMode') === true);
 
 const categories = new Map([
   ['', 'layout-grid'],
@@ -161,7 +156,7 @@ function card(p) {
     ${logo(p)}
     <button class="square save" data-act="save" aria-pressed="${kept}" aria-label="Save ${esc(p.name)}">${icon('heart')}</button>
     <div class="product-copy"><h3><button class="open-product" data-act="detail">${esc(title || p.name)}</button></h3>
-      <div class="meta">${icon(duration ? 'clock-3' : 'tag')}${esc(subtitle)} <span class="dot"></span> ${status(p)}</div>
+      <div class="meta">${duration ? `<span>${esc(subtitle)}</span>` : ''}${status(p)}</div>
     </div>
     <div class="price-row">${price(p.usd, p.inr)}${cartControl(p)}</div>
   </article>`;
@@ -281,6 +276,7 @@ async function load(refresh = false, background = false) {
     products.sort((a, b) => Number(!/premium/i.test(a.name)) - Number(!/premium/i.test(b.name)));
     state.products = products.map((p) => ({ ...p, rank: rank(p) })).sort((a, b) => a.rank - b.rank);
     state.rate = rate;
+    $('#catalog-size').textContent = products.length + (products.length === 1 ? ' product' : ' products');
     $('#rate').textContent = 'Wallet rate · 1 USDT = ' + rupees(rate);
     $('#updated').textContent =
       'Refresh catalog · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

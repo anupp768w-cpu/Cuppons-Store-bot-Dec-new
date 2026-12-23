@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 780" fill="none">
+  <defs>
+    <linearGradient id="spectrum" x1="0" x2="1" y1=".2" y2=".6">
+      <stop stop-color="#208fff"/><stop offset=".2" stop-color="#7adfff"/>
+      <stop offset=".45" stop-color="#4553ff"/><stop offset=".63" stop-color="#8c58fb"/>
+      <stop offset=".8" stop-color="#f190eb"/><stop offset="1" stop-color="#ff9664"/>
+    </linearGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset=".55" stop-color="#777"/><stop offset="1"/>
+    </linearGradient>
+    <mask id="vanish"><rect width="1440" height="780" fill="url(#fade)"/></mask>
+    <filter id="glow" x="-30%" y="-100%" width="160%" height="300%">
+      <feGaussianBlur stdDeviation="40"/>
+    </filter>
+    <path id="wave" d="M-80 326C185 607 345 22 724 205S1250 642 1530 55"/>
+    <path id="fibre" d="M-60 345C180 602 395 2 740 211S1234 631 1520 72"/>
+  </defs>
+  <g mask="url(#vanish)">
+    <g stroke="url(#spectrum)">
+      <use href="#wave" stroke-width="152" filter="url(#glow)" opacity=".9"/>
+      <use href="#wave" stroke-width="54" opacity=".22"/>
+      <use href="#wave" stroke-width="2" opacity=".85"/>
+      <use href="#fibre" stroke-width="1.3" opacity=".65"/>
+      <use href="#fibre" y="-9" stroke-width="1.2" opacity=".46"/>
+      <use href="#fibre" y="-20" stroke-width=".8" opacity=".49"/>
+      <path d="M-60 258C170 727 415 18 782 227S1292 505 1510 42" stroke-width="2"/>
+      <path d="M-60 262C170 745 415 18 782 227S1292 505 1510 42" stroke-width="1"/>
+    </g>
+    <path d="M-30 396C260 678 302 -31 785 218S1232 561 1490 118C1241 710 982 361 744 247S327 510 -30 396Z" fill="url(#spectrum)" opacity=".47"/>
+    <path d="M-30 60C233 466 532 637 1033 190S1392 183 1554 302" stroke="url(#spectrum)" stroke-width="1.4" opacity=".48"/>
+  </g>
+</svg>

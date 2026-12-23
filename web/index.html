@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#101014" />
+    <meta name="theme-color" content="#0a0c16" />
     <meta
       name="description"
       content="Browse Cuppon's Store for digital subscriptions and software, compare plans and access deliveries in your order history."
@@ -36,7 +36,7 @@
               aria-label="Search products"
               type="search"
               autocomplete="off"
-              placeholder="Search apps and subscriptions"
+              placeholder="Search products"
             />
             <kbd>/</kbd>
           </label>
@@ -49,13 +49,12 @@
           </button>
         </div>
         <nav aria-label="Account">
-          <button class="navlink" aria-label="My orders" data-act="orders">
-            <i data-icon="package"></i> My orders
+          <button class="square" aria-label="My orders" data-act="orders">
+            <i data-icon="package"></i>
           </button>
           <button class="navlink" aria-label="Wallet" data-act="wallet">
             <i data-icon="wallet"></i><span id="wallet-label">Wallet</span>
           </button>
-          <span class="separator"></span>
           <button class="square" data-act="saved" aria-label="Saved products">
             <i data-icon="heart"></i><b data-saved hidden></b>
           </button>
@@ -80,19 +79,35 @@
     <main class="wrap">
       <div id="notice" role="status" hidden></div>
       <div class="hero">
-        <section class="showcase" aria-label="Digital subscriptions">
-          <img class="showcase-art" src="/w/assets/bag.webp" width="1729" height="910" alt="" fetchpriority="high" />
-          <div class="intro">
-            <span class="kicker"><i data-icon="sparkles"></i> Digital subscriptions</span>
-            <h2>Premium apps.<br />Smarter prices.</h2>
-            <button class="shop-now" data-act="browse">Shop now <i data-icon="arrow-right"></i></button>
-          </div>
-        </section>
-        <nav class="shortcuts" aria-label="Quick links">
-          <button data-act="wallet"><span><i data-icon="wallet"></i></span>My wallet<i data-icon="chevron-right"></i></button>
-          <button data-act="orders"><span><i data-icon="package"></i></span>Orders<i data-icon="chevron-right"></i></button>
-          <button data-act="saved" aria-pressed="false"><span><i data-icon="heart"></i></span>Saved<i data-icon="chevron-right"></i></button>
-          <button data-act="support"><span><i data-icon="headset"></i></span>Support<i data-icon="chevron-right"></i></button>
+        <nav class="launchpad" aria-label="Quick links">
+          <button class="launch shop-tile" data-act="browse">
+            <svg class="crystal" aria-hidden="true" viewBox="0 0 128 128">
+              <use href="/w/assets/crystal.svg#shop"/>
+            </svg>
+            <span>Shop<small id="catalog-size">Digital products</small></span>
+            <i data-icon="arrow-up-right"></i>
+          </button>
+          <button class="launch wallet-tile" aria-label="My wallet" data-act="wallet">
+            <svg class="crystal" aria-hidden="true" viewBox="0 0 128 128">
+              <use href="/w/assets/crystal.svg#wallet"/>
+            </svg>
+            <span>Wallet</span>
+            <i data-icon="chevron-right"></i>
+          </button>
+          <button class="launch orders-tile" data-act="orders">
+            <svg class="crystal" aria-hidden="true" viewBox="0 0 128 128">
+              <use href="/w/assets/crystal.svg#orders"/>
+            </svg>
+            <span>Orders</span>
+            <i data-icon="chevron-right"></i>
+          </button>
+          <button class="launch support-tile" data-act="support">
+            <svg class="crystal" aria-hidden="true" viewBox="0 0 128 128">
+              <use href="/w/assets/crystal.svg#support"/>
+            </svg>
+            <span>Support</span>
+            <i data-icon="chevron-right"></i>
+          </button>
         </nav>
         <section id="spotlight" aria-label="Featured plans" aria-roledescription="carousel">
           <div class="shelf-head">
@@ -109,15 +124,6 @@
         </section>
       </div>
       <section id="catalog" aria-labelledby="catalog-title">
-        <div class="category-strip">
-          <div id="categories" role="group" aria-label="Categories"></div>
-          <button class="square back" data-act="scrollLeft" aria-label="Previous categories" hidden>
-            <i data-icon="chevron-left"></i>
-          </button>
-          <button class="square forward" data-act="scrollRight" aria-label="More categories" hidden>
-            <i data-icon="chevron-right"></i>
-          </button>
-        </div>
         <div class="toolbar">
           <h2 id="catalog-title">All products</h2>
           <span id="total" aria-live="polite"></span>
@@ -144,6 +150,15 @@
               </button>
             </div>
           </div>
+        </div>
+        <div class="category-strip">
+          <div id="categories" role="group" aria-label="Categories"></div>
+          <button class="square back" data-act="scrollLeft" aria-label="Previous categories" hidden>
+            <i data-icon="chevron-left"></i>
+          </button>
+          <button class="square forward" data-act="scrollRight" aria-label="More categories" hidden>
+            <i data-icon="chevron-right"></i>
+          </button>
         </div>
         <div id="products" aria-live="polite"></div>
         <div class="catalog-end">
