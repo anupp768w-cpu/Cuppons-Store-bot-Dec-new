@@ -4877,19 +4877,17 @@ def admin_group_targets() -> list[tuple[str, object, int | None]]:
     return out
 
 
-async def join_info(bot: Bot, force: bool = False, *, referral=False) -> tuple[str, str, str]:
+async def join_info(bot: Bot, force: bool = False) -> tuple[str, str, str]:
     """(invite link, group title, member count text). Cached 10 min; the link is created once and saved."""
     chat = join_chat()
     if not chat:
         return C.JOIN_LINK, "", ""
     now = time.time()
-    def choose(link):
-        # Referral verification must point to the chat we actually query.
-        return (link or C.JOIN_LINK) if referral else (C.JOIN_LINK or link)
+    # Every Join button must lead to the same chat as getChatMember.
 
     same = JOIN_INFO["chat"] == chat
     if same and not force and JOIN_INFO["ts"] and now - JOIN_INFO["ts"] < 600:
-        return choose(JOIN_INFO["link"]), JOIN_INFO["title"], JOIN_INFO["members"]
+        return JOIN_INFO["link"] or C.JOIN_LINK, JOIN_INFO["title"], JOIN_INFO["members"]
     title, link, members = "", "", ""
     try:
         info = await bot.get_chat(chat)
@@ -4905,10 +4903,10 @@ async def join_info(bot: Bot, force: bool = False, *, referral=False) -> tuple[s
     except Exception as ex:
         log.warning("join_info failed: %r", ex)
         if same:
-            return choose(JOIN_INFO["link"]), JOIN_INFO["title"], JOIN_INFO["members"]
-        return choose(link), title, members
+            return JOIN_INFO["link"] or C.JOIN_LINK, JOIN_INFO["title"], JOIN_INFO["members"]
+        return link or C.JOIN_LINK, title, members
     JOIN_INFO.update(chat=chat, ts=now, link=link, title=title, members=members)
-    return choose(link), title, members
+    return link or C.JOIN_LINK, title, members
 
 
 async def is_member(bot: Bot, uid: int, chat=None, *, confirm=False) -> bool:
@@ -4926,10 +4924,12 @@ async def is_member(bot: Bot, uid: int, chat=None, *, confirm=False) -> bool:
             if cm.status in ("creator", "administrator", "member"):
                 return True
             if cm.status == "restricted":
-                return bool(cm.is_member)
-            if cm.status == "kicked":
+                # Muted members can join before Telegram updates is_member.
+                if cm.is_member or not confirm or attempt:
+                    return bool(cm.is_member)
+            elif cm.status == "kicked":
                 return False
-            if cm.status != "left":
+            elif cm.status != "left":
                 raise RuntimeError("Unknown Telegram membership status")
         if not confirm:
             return False
@@ -4975,7 +4975,7 @@ async def fj_link(bot: Bot, e: dict) -> str:
     return link
 
 
-async def fj_missing(bot: Bot, uid: int, strict=False, *, confirm=False) -> list[dict]:
+async def fj_missing(bot: Bot, uid: int, strict=False, *, confirm=False, main_only=False) -> list[dict]:
     """Every required chat the user has NOT joined: [{"label", "link", "main": bool}]. A chat that cannot be checked is skipped (fail open)."""
     out = []
     if strict and not (join_chat() or FJ_EXTRA):
@@ -4983,7 +4983,7 @@ async def fj_missing(bot: Bot, uid: int, strict=False, *, confirm=False) -> list
     if join_chat():
         try:
             if not await is_member(bot, uid, confirm=confirm):
-                link, _t, _m = await join_info(bot, referral=strict)
+                link, _t, _m = await join_info(bot)
                 if strict and not link:
                     raise RuntimeError("No group invite link")
                 if link:
@@ -4992,6 +4992,8 @@ async def fj_missing(bot: Bot, uid: int, strict=False, *, confirm=False) -> list
             if strict or confirm:
                 raise
             await _fj_warn(bot, "main group", ex)
+    if main_only:
+        return out
     for e in list(FJ_EXTRA):
         try:
             if not await is_member(bot, uid, fj_chat_id(e["chat"]), confirm=confirm):
@@ -5017,7 +5019,7 @@ def fj_markup(missing: list[dict]):
         if m_["main"]:
             rows.append([sb("force_join", "join", None, "primary", url=m_["link"])])
         else:
-            rows.append([btn(m_["label"], None, "primary", url=m_["link"], icon="group")])
+            rows.append([btn(m_["label"], None, "primary", url=m_["link"], icon="diamond")])
     rows.append([sb("force_join", "check", "joinchk")])
     return kb(*rows)
 
@@ -5210,8 +5212,11 @@ async def force_join_gate(event, u, dbuser: dict) -> bool:
     if not missing:
         FJ_OK[u.id] = time.time() + FJ_TTL
         return False
-    _l, title, members = await join_info(bot) if join_chat() else ("", "", "")
-    text = tidy(S.render("force_join", C.BOT_NAME, name=esc(u.first_name or "there"), group=esc(title or C.BOT_NAME), members=members or "Many"))
+    if any(item["main"] for item in missing):
+        _l, title, members = await join_info(bot)
+        text = tidy(S.render("force_join", C.BOT_NAME, name=esc(u.first_name or "there"), group=esc(title or C.BOT_NAME), members=members or "Many"))
+    else:
+        text = S.render("join_not_yet", C.BOT_NAME)
     if isinstance(event, CallbackQuery):
         with suppress(Exception):
             await event.answer()
@@ -5315,15 +5320,19 @@ async def cb_join_check(cb: CallbackQuery, dbuser: dict):
     if not join_chat() and not (C.FORCE_JOIN and FJ_EXTRA):
         return await cb.answer()
     try:
-        if C.FORCE_JOIN:
-            ok = not await fj_missing(cb.bot, cb.from_user.id, strict=True, confirm=True)
-        else:
-            ok = await is_member(cb.bot, cb.from_user.id, confirm=True)
+        missing = await fj_missing(cb.bot, cb.from_user.id, strict=True, confirm=True,
+                                   main_only=not C.FORCE_JOIN)
     except Exception:
         log.exception("join check")
         return await cb.answer("Could not verify right now. Please try again in a moment.", show_alert=True)
-    if not ok:
-        return await cb.answer(_plain(S.render("join_not_yet", C.BOT_NAME))[:190], show_alert=True)
+    if missing:
+        # Repair old keyboards too: the user may already be in the main group.
+        text = S.render("join_not_yet", C.BOT_NAME)
+        if isinstance(cb.message, Message) and cb.message.chat.id == cb.from_user.id:
+            await cb.answer()
+            return await edit_ref(cb.bot, (cb.from_user.id, cb.message.message_id, bool(cb.message.photo)),
+                                  text, fj_markup(missing))
+        return await cb.answer(_plain(text)[:190], show_alert=True)
     FJ_OK[cb.from_user.id] = time.time() + FJ_TTL
     await cb.answer()
     _l, title, _m = await join_info(cb.bot)

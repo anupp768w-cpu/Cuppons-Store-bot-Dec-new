@@ -51,12 +51,16 @@ async def second_check(bot, chat, uid):
     global _retry_at
     api_id = os.getenv("API_ID", "").strip()
     api_hash = os.getenv("API_HASH", "").strip()
-    if not api_id or not api_hash or not isinstance(chat, int) or chat >= -1000000000000:
+    if not api_id or not api_hash:
         return None
     if time.monotonic() < _retry_at:
         return None
     try:
         async with asyncio.timeout(6):
+            if isinstance(chat, str) and chat.startswith("@"):
+                chat = (await bot.get_chat(chat)).id
+            if not isinstance(chat, int) or chat >= -1000000000000:
+                return None
             async with _lock:
                 if time.monotonic() < _retry_at:
                     return None

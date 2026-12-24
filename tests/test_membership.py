@@ -99,11 +99,66 @@ class JoinChecks(IsolatedAsyncioTestCase):
         self.second.assert_not_awaited()
 
     async def test_no_cross_group_cache(self):
-        self.assertEqual((await main.join_info(self.bot, referral=True))[0], "https://t.me/currentgroup")
+        self.assertEqual((await main.join_info(self.bot))[0], "https://t.me/currentgroup")
         self.bot.get_chat.return_value = SimpleNamespace(title="New", username="newgroup")
         with patch.object(main, "join_chat", return_value=GROUP-1):
-            self.assertEqual((await main.join_info(self.bot, referral=True))[0], "https://t.me/newgroup")
-            self.assertEqual((await main.join_info(self.bot))[0], main.C.JOIN_LINK)
+            self.assertEqual((await main.join_info(self.bot))[0], "https://t.me/newgroup")
+            self.assertEqual((await main.join_info(self.bot))[0], "https://t.me/newgroup")  # cached
+
+    async def test_initial_prompt_and_old_button_use_checked_group(self):
+        self.bot.get_chat_member.side_effect = [LEFT, LEFT, LEFT, ADMIN]
+        with patch.object(main.C, "FORCE_JOIN", True), patch.object(main, "show", AsyncMock()) as show:
+            await main.force_join_gate(self.cb, self.cb.from_user, self.row)
+            keyboard = show.await_args.args[2].inline_keyboard
+            self.assertEqual(keyboard[0][0].url, "https://t.me/currentgroup")
+            await main.cb_join_check(self.cb, self.row)
+        panel = self.bot.edit_message_text.await_args.kwargs
+        self.assertEqual(panel["message_id"], 78)
+        self.assertEqual(panel["reply_markup"].inline_keyboard[0][0].url, "https://t.me/currentgroup")
+        self.assertNotIn(GUEST, main.FJ_OK)
+
+    async def test_retry_in_russian_only_shows_remaining_channel(self):
+        main.FJ_EXTRA.append(dict(chat="@news", link="https://t.me/news", label="News"))
+        self.bot.get_chat_member.side_effect = [MUTED, LEFT, LEFT, ADMIN]
+        token = main.S.LANG.set("ru")
+        try:
+            with patch.object(main.C, "FORCE_JOIN", True):
+                await main.cb_join_check(self.cb, self.row)
+        finally:
+            main.S.LANG.reset(token)
+        panel = self.bot.edit_message_text.await_args
+        self.assertIn("Проверьте ссылки", panel.args[0])
+        keyboard = panel.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual([b.url for row in keyboard for b in row if b.url], ["https://t.me/news"])
+        self.assertEqual(keyboard[-1][0].callback_data, "joinchk")
+        self.assertNotIn(GUEST, main.FJ_OK)
+
+    async def test_recent_muted_join_opens_store(self):
+        self.bot.get_chat_member.side_effect = [SimpleNamespace(status="restricted", is_member=False), MUTED]
+        with patch.object(main.C, "FORCE_JOIN", True), patch.object(main, "show", AsyncMock()), \
+                patch.object(main, "spawn", side_effect=lambda coro: coro.close()), \
+                patch.object(main, "home_view", return_value=("Store", None)), \
+                patch.object(Message, "answer", AsyncMock()) as answer:
+            await main.cb_join_check(self.cb, self.row)
+        answer.assert_awaited_once_with("Store", reply_markup=None)
+        self.assertIn(GUEST, main.FJ_OK)
+
+    async def test_reminder_uses_private_fallback_without_requiring_extra_chats(self):
+        main.FJ_EXTRA.append(dict(chat="@news", link="https://t.me/news", label="News"))
+        self.bot.get_chat.return_value = SimpleNamespace(title="Private")
+        self.db.get_setting.return_value = None
+        self.bot.get_chat_member.side_effect = [LEFT, LEFT, ADMIN]
+        with patch.object(main.C, "FORCE_JOIN", False):
+            await main.cb_join_check(self.cb, self.row)
+        panel = self.bot.edit_message_text.await_args.kwargs
+        self.assertEqual(panel["reply_markup"].inline_keyboard[0][0].url, main.C.JOIN_LINK)
+
+    def test_join_buttons_use_premium_diamond(self):
+        with patch.dict(main.T.EMO, diamond="123456", group="987654"), patch.dict(main.CE, on=True):
+            for sid in ("force_join", "join_reminder", "join_welcome"):
+                button = main.sb(sid, "join", url="https://t.me/currentgroup")
+                self.assertEqual(button.icon_custom_emoji_id, "123456")
+                self.assertEqual(button.text, "Join Group")
 
     async def test_pending_referrals_do_not_receive_the_welcome_nudge(self):
         await main.DB.join_pending(self.db)
@@ -119,6 +174,15 @@ class JoinChecks(IsolatedAsyncioTestCase):
 
 
 class TelegramFallback(IsolatedAsyncioTestCase):
+    async def test_public_chat_secondary_lookup_uses_resolved_id(self):
+        bot = AsyncMock()
+        bot.get_chat.return_value = SimpleNamespace(id=GROUP)
+        with patch.object(membership, "_lookup", AsyncMock(return_value=True)) as lookup, \
+                patch.object(membership, "_retry_at", 0), \
+                patch.dict(membership.os.environ, API_ID="101", API_HASH="dummy"):
+            self.assertTrue(await membership.second_check(bot, "@news", GUEST))
+            lookup.assert_awaited_once_with(bot, 1234567890, GUEST, "101", "dummy")
+
     async def test_only_current_target_participant_counts(self):
         client = AsyncMock()
         now = datetime.now(timezone.utc)

@@ -99,7 +99,7 @@ CLEAN_GROUP_JOINS = True  # Only self-joins and voluntary leaves in the feed gro
 JOIN_NUDGE = True     # v27: ask users who are not in the community group to join (1 min after /start for new users)
 JOIN_REMIND_OLD = True  # v27: also send the reminder once to existing users who have not joined
 JOIN_DELAY = Decimal("1")  # v27: minutes after the first /start before a NEW user gets the join message
-JOIN_LINK = os.getenv("JOIN_LINK", "").strip()  # v27: group invite link shown on the Join button (empty = auto from the feed group)
+JOIN_LINK = os.getenv("JOIN_LINK", "").strip()  # v27: fallback invite when Telegram cannot supply a feed group link
 
 # Reseller REST API (resellerapi.py, docs at /api/docs). Needs webhook mode (a public URL).
 API_ENABLED = os.getenv("API_ENABLED", "1").strip() not in ("0", "false", "False", "off")
@@ -131,7 +131,7 @@ RUNTIME = {
     "JOIN_NUDGE": ("flag", "Join-group message", "Ask users who are not in the group to join (new users: after the delay)"),
     "JOIN_REMIND_OLD": ("flag", "Join-group reminder (old users)", "Send the reminder once to existing users who have not joined"),
     "JOIN_DELAY": ("dec", "Join message delay (min)", "Minutes after /start before a new user gets the join message"),
-    "JOIN_LINK": ("str", "Group invite link", "https://t.me/... (empty = detect automatically from the feed group)"),
+    "JOIN_LINK": ("str", "Group invite link", "https://t.me/... (fallback if the feed group has no available link)"),
     "WELCOME_FX": ("flag", "Confetti effects", "Animated effect on /start and delivery"),
     "MAINTENANCE": ("flag", "Maintenance mode", "Only admins can use the bot"),
     "API_ENABLED": ("flag", "Reseller API", "Users can create API keys and order through the API"),
