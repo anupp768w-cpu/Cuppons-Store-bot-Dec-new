@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c14">
+  <title>Reseller Panel · {{store}}</title>
+  <link rel="icon" href="/reseller/assets/mark.svg">
+  <link rel="stylesheet" href="/reseller/assets/panel.css">
+  <script defer src="/reseller/assets/panel.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><img src="/reseller/assets/mark.svg" alt="" width="37" height="37">{{store}}</div>
+      <span class="tag">Reseller panel</span>
+      <button id="exit" class="plain" hidden><i data-icon="log-out"></i>Sign out</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="signin" hidden>
+      <div class="signin-box">
+        <div class="art" aria-hidden="true">
+          <svg viewBox="0 0 360 256" class="cards">
+            <defs>
+              <linearGradient id="face" x2="1" y2="1">
+                <stop stop-color="#d6c6ff"/><stop offset=".32" stop-color="#8d67ff"/>
+                <stop offset=".72" stop-color="#6732dc"/><stop offset="1" stop-color="#4221aa"/>
+              </linearGradient>
+              <linearGradient id="rim" x1="0" x2="1" y2="1">
+                <stop stop-color="white"/><stop offset=".45" stop-color="#b6a7ff"/>
+                <stop offset=".65" stop-color="#6d5ce5"/><stop offset="1" stop-color="#f0deff"/>
+              </linearGradient>
+              <linearGradient id="back" x2=".75" y2="1">
+                <stop stop-color="#a1f5ff"/><stop offset=".6" stop-color="#298edc"/><stop offset="1" stop-color="#2538a6"/>
+              </linearGradient>
+              <path id="ticket" d="M-99-68H99Q116-68 116-51V-14a14 14 0 0 0 0 28V51Q116 68 99 68H-99Q-116 68-116 51V14a14 14 0 0 0 0-28V-51Q-116-68-99-68"/>
+              <path id="shine" d="M0-14Q1-1 12 0Q1 1 0 14Q-1 1-12 0Q-1-1 0-14"/>
+            </defs>
+            <g transform="translate(170 107) rotate(12)">
+              <use href="#ticket" fill="url(#back)" stroke="#a2eeff" stroke-width="2"/>
+              <path d="M-84-46h75" stroke="#eaffff" stroke-linecap="round" stroke-width="7"/>
+            </g>
+            <g transform="translate(185 146) rotate(-14)">
+              <use href="#ticket" y="6" fill="#4528a9" stroke="#6d50ed" stroke-width="2"/>
+              <use href="#ticket" fill="url(#face)" stroke="url(#rim)" stroke-width="2.5"/>
+              <path d="M-98 61 10-65h40L-58 61Z" fill="white" opacity=".06"/>
+              <path d="M52-63V63" stroke="#f0ddff" opacity=".65" stroke-width="2.5" stroke-dasharray="6 6"/>
+              <path d="M-57 23-6-23" stroke="url(#rim)" stroke-width="12" stroke-linecap="round"/>
+              <g fill="#f5ecff"><circle cx="-52" cy="-22" r="10"/><circle cx="-11" cy="22" r="10"/></g>
+              <path d="M75-39v78m6-78v78m6-78v78m4-78v78" stroke="#eee6ff" stroke-width="2" opacity=".8"/>
+            </g>
+            <g fill="#fff"><use href="#shine" x="47" y="93"/><use href="#shine" x="273" y="35"/><use href="#shine" x="316" y="170"/></g>
+          </svg>
+        </div>
+        <div class="access">
+          <h1>Reseller sign in</h1>
+          <p>Use your active API key to shop at reseller prices with your bot wallet.</p>
+          <form id="login" autocomplete="off">
+            <label for="key">API key</label>
+            <div class="field"><i data-icon="lock-keyhole"></i><input id="key" type="password" placeholder="Paste your API key" required maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" id="show-key" class="plain" aria-label="Show API key"><i data-icon="eye"></i></button></div>
+            <button class="primary wide">Open panel <i data-icon="arrow-right"></i></button>
+          </form>
+          <small><i data-icon="shield-check"></i>30-minute session. Your key stays out of browser storage.</small>
+          <details><summary>Where do I find my API key?</summary><p>Open {{store}} in Telegram and choose Reseller API → Generate API Key. If you lost the key, rotate it and update any connected apps.</p></details>
+        </div>
+      </div>
+      <a class="docs" href="/api/docs" target="_blank" rel="noopener"><i data-icon="book-open"></i>API documentation <i data-icon="arrow-up-right"></i></a>
+    </section>
+    <section id="panel" hidden>
+      <nav>
+        <button data-tab="products"><i data-icon="layout-grid"></i>Products</button>
+        <button data-tab="orders"><i data-icon="receipt-text"></i>Purchases</button>
+        <a href="/api/docs" target="_blank" rel="noopener"><i data-icon="book-open"></i>API Docs</a>
+        <button data-tab="security"><i data-icon="shield-check"></i>Security</button>
+      </nav>
+      <div class="wallet">
+        <div class="wallet-icon"><i data-icon="wallet"></i></div>
+        <div><span>Cash wallet</span><div><strong id="balance"></strong> USDT</div></div>
+        <button id="refresh" aria-label="Refresh balance and page"><i data-icon="refresh-cw"></i></button>
+      </div>
+      <section id="products" hidden>
+        <div class="title"><h1>Products</h1><span id="count"></span><label class="check"><input type="checkbox" id="available" checked> In stock</label></div>
+        <div class="filters">
+          <div class="field"><i data-icon="search"></i><input type="search" id="search" placeholder="Search by name, ID or category" aria-label="Search products"></div>
+          <select id="category" aria-label="Category"><option value="">All categories</option></select>
+        </div>
+        <div id="grid"></div>
+        <button id="more" hidden>Show more <i data-icon="chevron-down"></i></button>
+      </section>
+      <section id="orders" hidden>
+        <h1>Purchase history</h1><p>Orders placed through the reseller panel and API.</p>
+        <div id="history"></div>
+        <div class="pages"><button id="prev"><i data-icon="chevron-left"></i>Previous</button><span id="page"></span><button id="next">Next<i data-icon="chevron-right"></i></button></div>
+      </section>
+      <section id="security" hidden>
+        <h1>Security</h1>
+        <div class="box">
+          <div class="row"><div><h3>Reseller account</h3><p id="uid"></p></div><span class="stock">Active</span></div>
+          <div class="row"><div><h3>API key</h3><code id="masked"></code></div><button id="rotate" class="danger">Rotate key</button></div>
+          <div class="row"><div><h3>Other sessions</h3><p>Sign out on all other devices.</p></div><button id="revoke">Revoke sessions</button></div>
+          <div class="row"><div><h3>This session</h3><p>Ends 30 minutes after sign-in.</p></div><button id="logout">Sign out<i data-icon="log-out"></i></button></div>
+        </div>
+      </section>
+    </section>
+    <div id="loading" role="status">Opening reseller panel…</div>
+    <noscript>Enable JavaScript to use the reseller panel.</noscript>
+  </main>
+  <dialog aria-labelledby="modal-title"><div class="title"><h2 id="modal-title"></h2><button class="plain" id="close" aria-label="Close"><i data-icon="x"></i></button></div><div id="content"></div><p role="alert" id="error"></p></dialog>
+  <div id="notice" role="alert" hidden></div>
+</body>
+</html>

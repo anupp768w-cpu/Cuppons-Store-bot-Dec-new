@@ -191,7 +191,7 @@ async def _banned(uid: int) -> bool:
     return b
 
 
-async def authenticate(request) -> tuple[int, dict]:
+async def authenticate(request, *, key=None) -> tuple[int, dict]:
     if not enabled():
         raise ApiError(503, "api_disabled", "The API is currently disabled.")
     ip = _ip(request)
@@ -201,11 +201,12 @@ async def authenticate(request) -> tuple[int, dict]:
         fl.popleft()
     if len(fl) >= FAIL_LIMIT:
         raise ApiError(429, "too_many_failed_attempts", "Too many invalid API keys from this address. Try again in a few minutes.", {"Retry-After": "300"})
-    key = request.headers.get("X-API-Key", "").strip()
-    if not key:
-        auth = request.headers.get("Authorization", "")
-        if auth.lower().startswith("bearer "):
-            key = auth[7:].strip()
+    if key is None:
+        key = request.headers.get("X-API-Key", "").strip()
+        if not key:
+            auth = request.headers.get("Authorization", "")
+            if auth.lower().startswith("bearer "):
+                key = auth[7:].strip()
     if not key:
         raise ApiError(401, "missing_api_key", "Send your API key in the X-API-Key header.")
     h = _hash(key)
@@ -213,11 +214,24 @@ async def authenticate(request) -> tuple[int, dict]:
     if not rec:  # keys are looked up by their SHA-256 hash, the plain key is never stored
         fl.append(now)
         raise ApiError(401, "invalid_api_key", "This API key is not valid. Generate a new one in the bot.")
+    return await authorize_key(h)
+
+
+async def authorize_key(h: str) -> tuple[int, dict]:
+    """Apply the same access rules to API calls and authenticated panel sessions."""
+    if not enabled():
+        raise ApiError(503, "api_disabled", "The API is currently disabled.")
+    rec = KEYS.get(h)
+    if not rec:
+        raise ApiError(401, "invalid_api_key", "This key is no longer active.")
     uid = int(rec["uid"])
     if uid in BLOCKED or await _banned(uid):
         raise ApiError(403, "account_blocked", "This account is not allowed to use the API.")
     if C.MAINTENANCE:
         raise ApiError(503, "maintenance", "The store is under maintenance. Try again shortly.", {"Retry-After": "120"})
+    if BY_USER.get(uid) != h:
+        raise ApiError(401, "invalid_api_key", "This key is no longer active.")
+    now = time.time()
     limit = max(1, int(C.API_RATE))
     q = _hits[h]
     while q and now - q[0] > 60:
@@ -254,7 +268,7 @@ def order_json(row: dict, with_items: bool = True) -> dict:
     return out
 
 
-async def op_purchase(uid: int, body: dict, idem_header: str | None) -> tuple[int, dict]:
+async def op_purchase(uid: int, body: dict, idem_header: str | None, *, expected_total=None) -> tuple[int, dict]:
     key = body.get("product")
     qty = body.get("quantity", 1)
     ref = idem_header or body.get("client_ref")
@@ -280,12 +294,12 @@ async def op_purchase(uid: int, body: dict, idem_header: str | None) -> tuple[in
         raise ApiError(429, "too_many_concurrent_orders", f"At most {MAX_INFLIGHT} orders can be processed at the same time.", {"Retry-After": "3"})
     _inflight[uid] += 1
     try:
-        return await _purchase_locked(uid, key, qty, idem)
+        return await _purchase_locked(uid, key, qty, idem, expected_total=expected_total)
     finally:
         _inflight[uid] -= 1
 
 
-async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tuple[int, dict]:
+async def purchase_product(key: str, qty: int) -> dict:
     try:
         p = await stock.lookup(ctx.db, ctx.get_products, key)
     except Exception:
@@ -300,9 +314,16 @@ async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None) -> tu
     if qty > p["stock"]:
         raise ApiError(409, "insufficient_stock", f"Only {p['stock']} in stock.", stock=p["stock"])
 
+    return p
+
+
+async def _purchase_locked(uid: int, key: str, qty: int, idem: str | None, *, expected_total=None) -> tuple[int, dict]:
+    p = await purchase_product(key, qty)
     source_key = stock.source(p)["key"]
     fixed = pricing.FIXED.get(key)
     held = total_for(p, qty)
+    if expected_total is not None and held != expected_total:
+        raise ApiError(409, "price_changed", "The price changed. Review the updated total before paying.")
     order_id = f"AP{datetime.now(timezone.utc):%y%m%d}{uuid.uuid4().hex[:12].upper()}"
     idem_key = idem or f"api-{order_id}"
     try:
@@ -432,11 +453,17 @@ async def h_balance(request):
     return _json({"ok": True, "balance_usd": dstr(u.get("balance") or 0)})
 
 
-async def h_products(request):
+async def catalog():
     try:
         prods = [stock.for_reseller(p) for p in (await ctx.get_products()).values() if stock.visible_to_api(p)]
     except Exception:
         raise ApiError(503, "supplier_unavailable", "The catalog is temporarily unavailable. Try again shortly.", {"Retry-After": "30"})
+    prods.sort(key=lambda p: (p["stock"] <= 0, p["name"].lower()))
+    return prods
+
+
+async def h_products(request):
+    prods = await catalog()
     q = request.query
     if q.get("in_stock", "").lower() in ("1", "true", "yes"):
         prods = [p for p in prods if p["stock"] > 0]
@@ -445,7 +472,6 @@ async def h_products(request):
     if q.get("search"):
         s = q["search"].strip().lower()
         prods = [p for p in prods if s in f"{p['name']} {p['key']}".lower()]
-    prods.sort(key=lambda p: (p["stock"] <= 0, p["name"].lower()))
     return _json({"ok": True, "discount_percent": dstr(C.API_DISCOUNT), "count": len(prods), "products": [product_json(p) for p in prods]})
 
 
@@ -584,6 +610,8 @@ def setup(app: web.Application, **deps):
     app.add_subapp("/api/v1", sub)
     app.router.add_get("/api/docs", h_docs)
     app.router.add_get("/api/openapi.json", h_openapi)
+    import reseller_panel
+    reseller_panel.setup(app)
 
 
 async def start():
@@ -647,6 +675,7 @@ async def _menu(uid: int):
     else:
         rows.append([btn("Generate API Key", "apik", "primary", icon="none")])
     rows.append([btn("API Documentation", url=C.BASE_URL + "/api/docs", icon="none")])
+    rows.append([btn("Reseller Web Panel", style="success", url=C.BASE_URL + "/reseller/panel", icon="globe")])
     rows.append([btn("Back", "home", icon="back")])
     return text, kb(*rows)
 
