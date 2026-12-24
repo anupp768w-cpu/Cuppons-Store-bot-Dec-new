@@ -239,8 +239,8 @@ REG: dict[str, dict] = {
         "buttons": {"home": ("Open Store", "Opens the main menu")},
     },
     "join_not_yet": {
-        "title": "Join group (popup if not joined yet)", "group": "Community", "vars": {},
-        "text": "You have not joined yet. Tap Join Group first, then press I've Joined.", "buttons": {},
+        "title": "Join group (membership retry)", "group": "Community", "vars": {},
+        "text": "We couldn’t confirm membership in all required chats. Check the links below. If you just joined, wait a few seconds and try again.", "buttons": {},
     },
     "wallet": {
         "title": "Wallet", "group": "Wallet",
@@ -497,8 +497,8 @@ ICONS: dict[tuple, str] = {
     ("alert_restock", "stop"): "stop", ("alert_price", "stop"): "stop", ("alert_new", "stop"): "stop",
     ("alert_stock", "buy"): "shop", ("alert_stock", "stop"): "stop",
     ("alerts_stopped", "on"): "bell", ("alerts_resumed", "off"): "stop",
-    ("join_welcome", "join"): "group", ("join_welcome", "check"): "check", ("join_reminder", "join"): "group", ("join_reminder", "check"): "check",
-    ("join_thanks", "home"): "home", ("force_join", "join"): "group", ("force_join", "check"): "check",
+    ("join_welcome", "join"): "diamond", ("join_welcome", "check"): "check", ("join_reminder", "join"): "diamond", ("join_reminder", "check"): "check",
+    ("join_thanks", "home"): "home", ("force_join", "join"): "diamond", ("force_join", "check"): "check",
     ("wallet", "add"): "money", ("wallet", "redeem"): "gift", ("wallet", "orders"): "orders", ("wallet", "shop"): "shop", ("wallet", "back"): "back", ("shop", "all"): "", ("binance_pay", "copy"): "copy", ("binance_pay", "submit"): "check", ("binance_pay", "back"): "back",
     ("deposit_menu", "upi"): "upi", ("deposit_menu", "binance"): "binance", ("deposit_menu", "cryptobot"): "cryptobot",
     ("deposit_menu", "crypto"): "crypto", ("deposit_menu", "chain"): "crypto", ("deposit_manual", "support"): "support",
