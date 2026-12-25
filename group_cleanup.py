@@ -1,4 +1,4 @@
-"""Allow only Telegram's own join and voluntary leave notices in the feed group."""
+"""Protect group messages from automatic deletion except verified membership notices."""
 import asyncio
 import logging
 import os
@@ -14,11 +14,15 @@ class _DeleteNotice(DeleteMessage):
     """Only constructed for an identified join/leave service message."""
 
 
+class DeletePublishedBroadcast(DeleteMessage):
+    """Explicit Web Admin deletion of a bot post identified by its send receipt."""
+
+
 async def protect_group_messages(make_request, bot, method):
     # Also cover unrelated handlers such as private menu and payment callbacks.
     if isinstance(method, (DeleteMessage, DeleteMessages)):
         private = isinstance(method.chat_id, int) and method.chat_id > 0
-        if not private and not isinstance(method, _DeleteNotice):
+        if not private and not isinstance(method, (_DeleteNotice, DeletePublishedBroadcast)):
             return False
     return await make_request(bot, method)
 
