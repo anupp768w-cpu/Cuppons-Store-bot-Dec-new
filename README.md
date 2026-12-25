@@ -354,3 +354,13 @@ Files: `website.py` (backend `/w/api/*`) · `web/index.html` aur `web/assets/` (
 NOWPayments, Binance Pay, Binance on-chain (TRC20/BEP20/...) aur binance-relay hata diye gaye. Crypto ab sirf CCPayment V2 se:
 Add Funds → CCPayment · USDT → amount type → "Pay with CCPayment" (Open Secure Checkout / I've Paid — Check Payment).
 Setup: **CCPAYMENT_SETUP.md**. Admin: `/ccdebug`, `/ccrescan`.
+
+## Managing Web Admin broadcasts
+
+Open **Web Admin → Broadcast**. The live preview shows Telegram formatting with fallback emoji. Use **One user** to test the actual Telegram rendering before sending to a segment.
+
+**View history** opens recent Web Admin sends. Expand a result to review its text, apply an edit, or confirm **Delete for everyone**. The bot uses the original delivery receipts even if the audience has changed. Telegram only allows deletion of messages less than 48 hours old. Check the counts after an operation. If some copies fail, a new deletion attempt skips copies already confirmed deleted.
+
+For a pinned segment broadcast sent before this update, choose **Recover an older pinned broadcast**, select the original run, paste the full original HTML or exact Telegram text, then select **Scan pinned messages**. The scan only reads the latest private chat pin for current members of that segment. It requires a completed pinned send in the previous 48 hours, matching bot, recipient, text and send time. Edited messages are excluded. Review the **Pin scan** result in history. Deletion requires separate confirmation and the bot checks the pin again. Older unpinned sends without receipts cannot be recalled here.
+
+Deploy the updated code including `broadcasts.py`. No SQL migration is needed. The existing Supabase settings table stores message text and delivery receipts by bot and broadcast. Keep one active bot worker. The worker saves progress in batches of 20. If interrupted, only committed receipts can be managed and the last batch may be incomplete. Review history before sending again.

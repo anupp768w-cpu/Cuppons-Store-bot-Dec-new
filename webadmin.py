@@ -24,6 +24,7 @@ from aiohttp import web
 
 import config as C
 import admin_deposits as D
+import broadcasts
 import stock
 import source_sale
 import feed
@@ -37,7 +38,6 @@ log = logging.getLogger("webadmin")
 SIX = Decimal("0.000001")
 PAGE = 25
 _FAILS: dict[str, list] = {}
-BC = {"running": False, "sent": 0, "failed": 0, "total": 0, "started": 0.0, "done": False, "pinned": 0, "pin_failed": 0, "pin": False, "segment": "all"}
 REASONS = {
     "add": ["Refund", "Order failed / not delivered", "Deposit not credited (UPI / crypto)", "Replacement for faulty product", "Bonus / reward",
             "Giveaway / contest prize", "Referral reward", "Compensation for delay", "Correction of an earlier mistake", "Other (write a note)"],
@@ -1241,19 +1241,172 @@ async def r_promos(x):
             + table(["Code", "Bonus", "Used", "Expires", "Status", ""], rows, "No codes yet. Create your first one above."))
 
 
-async def r_broadcast(x):
+_BC_STYLE = """
+<style>
+.bc-entry,.bc-recovery{margin:12px 0}
+#bc-history,.bc-recovery{scroll-margin-top:84px}
+.bc-compose .segs .seg{padding:0;background:none}
+.bc-compose .seg span{width:100%;justify-content:center}
+@media(max-width:520px){.bc-compose .segs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bc-compose .segs .seg:last-child{grid-column:1/-1}
+.bc-compose .segs .seg span{padding:9px 5px;font-size:13px}}
+.bc-entry summary,.bc-recovery summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+.bc-entry summary .pill{margin:0 8px 6px 0}
+.bc-entry .d,.bc-recovery p{font-size:13px;color:var(--mu);margin:8px 0;overflow-wrap:anywhere}
+.bc-entry .bubble{margin:14px 0;max-height:270px;overflow:auto}
+.bc-entry textarea,.bc-recovery textarea{min-height:110px;margin:10px 0}
+.bc-entry form{margin:12px 0 0;border-top:1px solid var(--line);padding-top:14px}
+.bc-entry form label{display:block;color:var(--tx2);margin-bottom:12px}
+.bc-entry .btn{margin-right:8px}
+.bc-entry .bar{height:6px;margin-top:10px}
+.bc-recovery select{width:100%}
+.bc-preview{padding:14px;background:var(--raise);border-radius:12px;margin:12px 0}
+.bc-preview .bubble:empty:before{content:'Type a message to preview it here.';opacity:.65}
+.bc-preview .bubble{max-height:300px;overflow:auto}
+.bc-preview .bubble a{text-decoration:underline;color:inherit}
+.bc-compose select,.bc-compose input[type=text]{width:100%}
+</style>"""
+
+_BC_SCRIPT = """<script>
+(function(){
+  if(document.getElementById('bc-busy')){
+    const timer = setTimeout(()=>location.reload(), 6000);
+    for (const evt of ['input','pointerdown','keydown']) document.addEventListener(evt,()=>clearTimeout(timer), {once:true});
+  }
+  const tags = new Set('B STRONG I EM U INS S STRIKE DEL CODE PRE BLOCKQUOTE A'.split(' '));
+  function copy(from, into) {
+    for(const node of from.childNodes) {
+      if(node.nodeType === 3) {into.append(node.data);continue;}
+      if(node.nodeType !== 1) continue;
+      if(!tags.has(node.tagName)){into.append(node.textContent);continue;}
+      const el = document.createElement(node.tagName.toLowerCase());
+      if(node.tagName === 'A') el.title = node.getAttribute('href') || '';
+      copy(node, el);
+      into.append(el);
+    }
+  }
+  document.querySelectorAll('[data-bc-preview]').forEach(box=>{
+    const field = box.closest('form').querySelector('textarea');
+    function draw(){
+      const template = document.createElement('template');
+      template.innerHTML = field.value;
+      box.replaceChildren();
+      copy(template.content,box);
+    }
+    field.addEventListener('input',draw);
+    draw();
+  });
+  document.querySelectorAll('form[data-bc-delete]').forEach(form=>{
+    form.onsubmit = () => confirm('Delete this broadcast from up to '+form.dataset.bcDelete+' chats? This cannot be undone.');
+  });
+})();
+</script>"""
+
+_PREVIEW = ('<div class="bc-preview"><b>Live preview</b><p class="hint">Custom emoji use their fallback here. '
+            'Choose One user to test the final appearance in Telegram.</p>'
+            '<div class="bubble" data-bc-preview></div></div>')
+
+
+def _broadcast_entry(x, row):
+    remaining = row["sent"] - row["deleted"]
+    action = row["action"]
+    verb = {"send": "Sending", "edit": "Editing", "delete": "Deleting", "scan": "Checking pins"}[action]
+    sent = "matched" if row["recovered"] else "delivered"
+    counts = [f'{row["sent"]:,} {sent}', f'{row["deleted"]:,} deleted']
+    if row["pin"]:
+        counts += [f'{row["pinned"]:,} pinned', f'{row["pin_failed"]:,} pin failures']
+    if action == "edit":
+        counts.append(f'{row["changed"]:,} updated')
+    counts.append(f'{row["failed"]:,} failed')
+    if row["expired"]:
+        counts.append(f'{row["expired"]:,} expired')
+    if row.get("error"):
+        counts.append(e(row["error"]))
+    if row["done"]:
+        label = {"send":"Sent", "edit":"Edited", "delete":"Delete finished", "scan":"Pin scan"}[action]
+        if row["failed"] or row["pin_failed"]:
+            label = "Check results"
+    else:
+        label = verb if x.broadcasts.busy else "Interrupted"
+        counts.append(f'{row["checked"]:,} of {row["total"]:,} checked')
+    stamp = datetime.fromtimestamp(row["created"], timezone.utc).strftime("%d %b %Y · %H:%M UTC")
+    details = " · ".join(counts)
+    text = row["text"]
+    snippet = broadcasts.plain(text)
+    summary = (f'<summary><span class="pill nodot">{label}</span>{e(row["audience"])} · {stamp}'
+               f'<div class="d">{e(snippet[:110])}{"…" if len(snippet)>110 else ""}</div>'
+               f'<div class="d">{details}</div></summary>')
+    fields = hidden(x.csrf, bid=row["id"], revision=row["revision"])
+    buttons = ""
+    if not x.broadcasts.busy and remaining:
+        url = x.p + "/broadcast/manage"
+        if not row["recovered"]:
+            buttons += (f'<details><summary>Edit broadcast</summary><form method="post" action="{url}">'
+                        f'{fields}<textarea name="text" required maxlength="3500">{e(text)}</textarea>{_PREVIEW}'
+                        f'<label><input type="checkbox" name="confirm" value="yes" required>Apply to {remaining:,} recorded messages</label>'
+                        '<button class="btn" name="action" value="edit">Save changes</button></form></details>')
+        if broadcasts.can_delete(row["latest"]):
+            buttons += (f'<form method="post" action="{url}" data-bc-delete="{remaining}">{fields}'
+                        f'<label><input type="checkbox" name="confirm" value="yes" required>'
+                        f'Delete up to {remaining:,} copies of this message. Telegram skips messages 48 hours or older.</label>'
+                        '<button class="btn r" name="action" value="delete">Delete for everyone</button></form>')
+        else:
+            buttons += '<p class="hint">The 48-hour deletion window has closed.</p>'
+    note = (f'<p class="hint">Recovered from the {when(row["source"])} UTC broadcast. Only matched pins are listed.</p>'
+            if row["recovered"] else '')
+    if row.get("mixed"):
+        note += '<p class="hint">Some edits failed. Recipients may see different versions. Retry the edit to update all remaining messages.</p>'
+    if not row["done"] and not x.broadcasts.busy:
+        note += '<p class="hint">Only saved receipts are available. Some messages may be missing.</p>'
+    return (f'<details class="panel bc-entry">{summary}{note}'
+            f'<div class="bubble">{e(snippet)}</div>{buttons}</details>')
+
+
+async def _broadcast_history(x, pg):
+    manager = x.broadcasts
+    rows, more = await manager.history(pg)
+    url = x.p + "/broadcast"
+    body = (f'<div class="row" id="bc-history"><h2>Broadcast history</h2><a class="btn g s" href="{url}?page={pg}#bc-history">Refresh</a></div>'
+            '<p class="hint">Open a broadcast to review, edit or delete its saved messages.</p>')
+    if not rows:
+        body += '<div class="panel">No broadcasts recorded on this page.</div>'
+    for row in rows:
+        body += _broadcast_entry(x, row)
+    body += pager(url, pg, more)
+    if pg or manager.busy:
+        return body
+    try:
+        runs = await manager.legacy()
+    except Exception:
+        log.exception("Pinned broadcast audit unavailable")
+        return body + '<p class="hint">Pinned broadcast lookup is temporarily unavailable.</p>'
+    options = "".join(f'<option value="{e(r["id"])}">{when(r["at"])} UTC · {e(SEGMENT_LABELS[r["target"]])} · '
+                      f'{e(r["detail"].removesuffix(" [pin]"))}</option>' for r in runs)
+    recovery = '<p>No completed pinned broadcasts found in the previous 48 hours.</p>'
+    if runs:
+        recovery = (f'<form method="post" action="{url}/recover">{hidden(x.csrf)}'
+                    '<p>Choose a previous pinned broadcast. Paste the complete original HTML or the exact visible text.</p>'
+                    f'<select name="audit_id" required><option value="">Choose a broadcast</option>{options}</select>'
+                    '<textarea name="text" required maxlength="3500" placeholder="Full original message"></textarea>'
+                    '<p>Only the latest pin in each current segment member’s private chat can be matched. '
+                    'The bot checks its own messages and the original send time. No messages will be changed during this scan.</p>'
+                    '<button class="btn g">Scan pinned messages</button></form>')
+    return body + f'<details class="panel bc-recovery"><summary>Recover an older pinned broadcast</summary>{recovery}</details>'
+
+
+async def r_broadcast(x, pg=0):
     st = ""
-    if BC["total"]:
-        pct = int(100 * (BC["sent"] + BC["failed"]) / max(1, BC["total"]))
-        pin = f' · {BC["pinned"]} pinned' + (f', {BC["pin_failed"]} pin failed' if BC["pin_failed"] else "") if BC["pin"] else ""
-        st = (f'<div class="card" style="margin-bottom:16px"><div class="k">{"Sending…" if BC["running"] else "Last broadcast"}</div><div class="v">{BC["sent"]:,} <span class="mu" style="font-size:16px;font-weight:500">of {BC["total"]:,} delivered</span></div>'
-              f'<div class="bar" style="margin-top:12px;height:8px"><i style="width:{pct}%"></i></div><div class="d">{BC["failed"]} failed · {pct}% done{pin}</div></div>' + ('<meta http-equiv="refresh" content="3">' if BC["running"] else ""))
+    if x.broadcasts.busy:
+        st = (f'<div class="panel" id="bc-busy">Broadcast operation in progress. '
+              f'<a href="{x.p}/broadcast">Refresh progress</a></div>')
+    elif x.broadcasts.error:
+        st = f'<div class="flash bad">{e(x.broadcasts.error)}</div>'
     try:
         groups = list(x.group_targets())
     except Exception:
         groups = []
     gopts = "".join(f'<option value="{i}">{e(lbl)} · {e(cid)}</option>' for i, (lbl, cid, _t) in enumerate(groups))
-    gsel = (f'<select name="group" id="bc-group" style="min-width:300px">{gopts}<option value="custom">Another chat (enter ID below)</option></select>' if gopts
+    gsel = (f'<select name="group" id="bc-group">{gopts}<option value="custom">Another chat (enter ID below)</option></select>' if gopts
             else '<select name="group" id="bc-group"><option value="custom">Enter a chat ID below</option></select>')
     tabs = "".join(f'<label class="seg"><input type="radio" name="target" value="{v}"{" checked" if v == "all" else ""}><span>{ic(i)}{t}</span></label>'
                    for v, t, i in [("all", "Users (segment)", "users"), ("user", "One user", "search"), ("group", "Group or channel", "broadcast")])
@@ -1268,18 +1421,20 @@ async def r_broadcast(x):
     js = ('<script>(function(){var r=document.querySelectorAll("input[name=target]"),o={all:document.getElementById("o-all"),user:document.getElementById("o-user"),group:document.getElementById("o-group")},cf=document.getElementById("bc-confirm"),'
           'g=document.getElementById("bc-group"),c=document.getElementById("bc-custom");function f(){var v=document.querySelector("input[name=target]:checked").value;for(var k in o){if(o[k])o[k].classList.toggle("on",k===v)}cf.style.display=v==="all"?"":"none";'
           'if(c)c.style.display=(v==="group"&&g.value==="custom")?"":"none"}[].forEach.call(r,function(i){i.addEventListener("change",f)});if(g)g.addEventListener("change",f);f()})();</script>')
-    form = (f'{css}<form method="post" action="{x.p}/broadcast" class="panel">{hidden(x.csrf)}<div class="ph-in"><div><h2>Send a message</h2><p>Telegram HTML works: &lt;b&gt;bold&lt;/b&gt;, &lt;i&gt;italic&lt;/i&gt;, &lt;a href="…"&gt;link&lt;/a&gt;</p></div></div>'
+    form = (f'{css}<form method="post" action="{x.p}/broadcast" class="panel bc-compose">{hidden(x.csrf)}<div class="ph-in"><div><h2>Send a message</h2><p>Telegram HTML works: &lt;b&gt;bold&lt;/b&gt;, &lt;i&gt;italic&lt;/i&gt;, &lt;a href="…"&gt;link&lt;/a&gt;</p></div></div>'
             f'<div class="segs">{tabs}</div>'
-            f'<div class="opt on" id="o-all"><select name="segment" style="min-width:320px">{seg_opts}</select>'
+            f'<div class="opt on" id="o-all"><select name="segment">{seg_opts}</select>'
             f'<p class="hint">Segmented sends get fewer blocks and stop-alerts than blasting everyone.</p></div>'
-            f'<div class="opt" id="o-user"><input name="user" placeholder="Telegram ID or @username" style="min-width:280px"></div>'
-            f'<div class="opt" id="o-group">{gsel}<div style="margin-top:10px"><input name="chat_id" id="bc-custom" placeholder="-1001234567890 or @channelname" style="min-width:300px;display:none"></div>'
+            f'<div class="opt" id="o-user"><input name="user" placeholder="Telegram ID or @username" style="width:100%"></div>'
+            f'<div class="opt" id="o-group">{gsel}<div style="margin-top:10px"><input name="chat_id" id="bc-custom" placeholder="-1001234567890 or @channelname" style="width:100%;display:none"></div>'
             f'<p class="hint">The bot must be an admin of the group or channel, with permission to post.</p></div>'
-            f'<textarea name="text" placeholder="Write your message" required></textarea>'
+            f'<textarea name="text" placeholder="Write your message" maxlength="3500" required></textarea>{_PREVIEW}'
             f'<div class="row"><label class="mu"><input type="checkbox" name="pin" value="1">Pin this message</label>'
             f'<label class="mu"><input type="checkbox" name="pin_loud" value="1">Notify members when pinned</label></div>'
             f'<div class="row"><label class="mu" id="bc-confirm"><input type="checkbox" name="confirm">I confirm this goes to the selected segment</label><button class="btn">Send</button></div></form>{js}')
-    return head("Broadcast", "Message everyone, one person, or a group. Pin it if it matters.") + st + form
+    return (_BC_STYLE + head("Broadcast", "Send a message and manage past deliveries.",
+                            '<a class="btn g" href="#bc-history">View history ↓</a>') +
+            st + form + await _broadcast_history(x, pg) + _BC_SCRIPT)
 
 
 async def r_audit(x, pg=0):
@@ -1410,39 +1565,6 @@ async def act_promo_new(x, form: dict):
     return f"Created {code}.", True
 
 
-async def _send(x, chat, text: str, pin: bool, loud: bool, thread=None):
-    """Send one message; optionally pin it. Returns (sent_ok, pinned_ok, error_text)."""
-    kw = {"message_thread_id": int(thread)} if thread else {}
-    try:
-        m = await x.bot.send_message(chat, text, **kw)
-    except Exception as ex:
-        return False, False, str(ex)[:160]
-    if not pin:
-        return True, False, ""
-    try:
-        await x.bot.pin_chat_message(chat, m.message_id, disable_notification=not loud)
-        return True, True, ""
-    except Exception as ex:
-        return True, False, str(ex)[:160]
-
-
-async def run_broadcast(x, text: str, pin: bool = False, loud: bool = False, segment: str = "all"):
-    ids = await x.db.all_user_ids(segment=segment)
-    BC.update(running=True, sent=0, failed=0, total=len(ids), started=time.time(), done=False, pinned=0, pin_failed=0, pin=pin, segment=segment)
-    for i, uid in enumerate(ids):
-        ok, pinned, _err = await _send(x, uid, text, pin, loud)
-        if ok:
-            BC["sent"] += 1
-            if pin:
-                BC["pinned" if pinned else "pin_failed"] += 1
-        else:
-            BC["failed"] += 1
-        if i % 20 == 19:
-            await asyncio.sleep(1.0)  # stay under Telegram's ~30 msg/s limit
-    BC.update(running=False, done=True)
-    await x.db.audit("web", "broadcast_done", BC.get("segment", "all"), f"{BC['sent']} sent, {BC['failed']} failed" + (f", {BC['pinned']} pinned" if pin else ""))
-
-
 # ───────────────────────── aiohttp wiring ─────────────────────────
 def setup(app: web.Application, ctx):
     """ctx needs: db, bot, get_products, MARKUPS, markup, set_runtime, E."""
@@ -1450,10 +1572,11 @@ def setup(app: web.Application, ctx):
     secure = C.BASE_URL.startswith("https")
     ctx.p = P
     ctx.bg = set()
+    ctx.broadcasts = broadcasts.Manager(ctx.db, ctx.bot)
 
     def views(request):
         tok = request.cookies.get("adm")
-        return SimpleNamespace(db=ctx.db, bot=ctx.bot, get_products=ctx.get_products, MARKUPS=ctx.MARKUPS, markup=ctx.markup, set_runtime=ctx.set_runtime,
+        return SimpleNamespace(db=ctx.db, bot=ctx.bot, broadcasts=ctx.broadcasts, get_products=ctx.get_products, MARKUPS=ctx.MARKUPS, markup=ctx.markup, set_runtime=ctx.set_runtime,
                                E=ctx.E, p=P, csrf=csrf_for(tok) if tok else "", group_targets=getattr(ctx, "group_targets", lambda: []))
 
     def authed(fn, *, upload=False):
@@ -1657,7 +1780,7 @@ def setup(app: web.Application, ctx):
         return render(request, x, "Promo codes", await r_promos(x), "promos")
 
     async def h_broadcast(request, x, form):
-        return render(request, x, "Broadcast", await r_broadcast(x), "broadcast")
+        return render(request, x, "Broadcast", await r_broadcast(x, pgn(request)), "broadcast")
 
     async def h_audit(request, x, form):
         return render(request, x, "Audit log", await r_audit(x, pgn(request)), "audit")
@@ -1752,6 +1875,38 @@ def setup(app: web.Application, ctx):
         await x.db.audit("web", "promo_delete", code)
         flash_redirect("/promos", f"Deleted {code}.")
 
+    async def p_manage_broadcast(request, x, form):
+        action = form.get("action")
+        if action not in ("edit", "delete") or form.get("confirm") != "yes":
+            flash_redirect("/broadcast", "Confirm your changes first.", False)
+        text = form.get("text", "").strip()
+        if action == "edit":
+            err = S.check_html(text)
+            if err:
+                flash_redirect("/broadcast", err, False)
+        manager = x.broadcasts
+        try:
+            row = await manager.load(form.get("bid", ""), form.get("revision", ""))
+            if action == "edit" and row["recovered"]:
+                raise broadcasts.InvalidAction("Recovered messages can only be deleted.")
+            if action == "delete" and not broadcasts.can_delete(row["latest"]):
+                raise broadcasts.InvalidAction("The deletion window has closed.")
+            manager.start(ctx.bg, manager.change, row, action, text)
+        except broadcasts.InvalidAction as exc:
+            flash_redirect("/broadcast", str(exc), False)
+        await x.db.audit("web", "webbc_" + action + "_start", row["id"])
+        flash_redirect("/broadcast", "Updating messages. Refresh history to check progress.")
+
+    async def p_recover_broadcast(request, x, form):
+        text = form.get("text", "").strip()
+        if not text or len(text) > 3500:
+            flash_redirect("/broadcast", "Paste the full original broadcast.", False)
+        try:
+            x.broadcasts.start(ctx.bg, x.broadcasts.recover, form.get("audit_id", ""), text)
+        except broadcasts.InvalidAction as exc:
+            flash_redirect("/broadcast", str(exc), False)
+        flash_redirect("/broadcast", "Checking pinned messages. Review the matches in history before deleting.")
+
     async def p_broadcast(request, x, form):
         text = (form.get("text") or "").strip()
         back = form.get("back", "")
@@ -1771,7 +1926,8 @@ def setup(app: web.Application, ctx):
                 uid = next((u["tg_id"] for u in await x.db.search_users(q, 10, 0, None) if str(u.get("username") or "").lower() == q.lower()), None)
             if uid is None:
                 flash_redirect(path, "User not found. Use their Telegram ID or exact @username.", False)
-            ok, pinned, er = await _send(x, uid, text, pin, loud)
+            result = await x.broadcasts.single(text, uid, pin, loud)
+            ok, pinned, er = result["sent"], result["pinned"], result.get("error", "Telegram error")
             await x.db.audit("web", "send_user", uid, (text[:60] + (" [pinned]" if pinned else "")) if ok else f"failed: {er}")
             if not ok:
                 flash_redirect(path, f"Could not send: {er}. The user may have blocked the bot.", False)
@@ -1790,22 +1946,22 @@ def setup(app: web.Application, ctx):
                 chat = int(raw) if re.fullmatch(r"-?\d+", raw) else (raw if raw.startswith("@") else None)
             if chat is None:
                 flash_redirect(path, "Choose a group or enter a valid chat ID.", False)
-            ok, pinned, er = await _send(x, chat, text, pin, loud, thread)
+            result = await x.broadcasts.single(text, chat, pin, loud, thread)
+            ok, pinned, er = result["sent"], result["pinned"], result.get("error", "Telegram error")
             await x.db.audit("web", "send_group", chat, (text[:60] + (" [pinned]" if pinned else "")) if ok else f"failed: {er}")
             if not ok:
                 flash_redirect(path, f"Could not send: {er}. Is the bot an admin there?", False)
             flash_redirect(path, "Posted and pinned in the group." if pinned else ("Posted. Pinning failed: " + er + " (give the bot the Pin messages right)" if pin else "Posted in the group."), not (pin and not pinned))
-        if not form.get("confirm"):
+        if target != "all" or not form.get("confirm"):
             flash_redirect(path, "Tick the confirmation box to send to the selected segment.", False)
-        if BC["running"]:
-            flash_redirect(path, "A broadcast is already running.", False)
-        segment = form.get("segment", "all")
+        segment = form.get("segment", "")
         if segment not in SEGMENT_LABELS:
-            segment = "all"
-        t = asyncio.create_task(run_broadcast(x, text, pin, loud, segment))
-        ctx.bg.add(t)
-        t.add_done_callback(ctx.bg.discard)
-        await x.db.audit("web", "broadcast_start", segment, text[:80] + (" [pin]" if pin else ""))
+            flash_redirect(path, "Choose a valid segment.", False)
+        try:
+            x.broadcasts.start(ctx.bg, x.broadcasts.send, text, segment, pin, loud)
+        except broadcasts.InvalidAction as exc:
+            flash_redirect(path, str(exc), False)
+        await x.db.audit("web", "webbc_send_start", segment, text[:80] + (" [pin]" if pin else ""))
         flash_redirect(path, "Broadcast started.")
 
     R = app.router
@@ -1820,6 +1976,7 @@ def setup(app: web.Application, ctx):
     for path, fn in [("/users/{uid}/balance", p_balance), ("/users/{uid}/ban", p_ban), ("/source", p_source), ("/inventory", p_inventory), ("/pricing/rate", p_rate), ("/pricing/markup", p_markup),
                      ("/pricing/product", p_prod), ("/pricing/product/del", p_prod_del), ("/settings", p_settings), ("/screens/{sid}", p_screen),
                      ("/screens/{sid}/reset", p_screen_reset), ("/promos/new", p_promo_new), ("/promos/{code}/toggle", p_promo_toggle),
-                     ("/promos/{code}/delete", p_promo_del), ("/broadcast", p_broadcast)]:
+                     ("/promos/{code}/delete", p_promo_del), ("/broadcast", p_broadcast),
+                     ("/broadcast/manage", p_manage_broadcast), ("/broadcast/recover", p_recover_broadcast)]:
         R.add_post(P + path, authed(fn))
     log.info("Web admin panel enabled at %s", P)
