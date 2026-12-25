@@ -5,65 +5,29 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c14">
   <title>Reseller Panel · {{store}}</title>
-  <link rel="icon" href="/reseller/assets/mark.svg">
   <link rel="stylesheet" href="/reseller/assets/panel.css">
   <script defer src="/reseller/assets/panel.js"></script>
 </head>
 <body>
   <header>
     <div class="wrap bar">
-      <div class="brand"><img src="/reseller/assets/mark.svg" alt="" width="37" height="37">{{store}}</div>
+      <div class="brand">{{store}}</div>
       <span class="tag">Reseller panel</span>
       <button id="exit" class="plain" hidden><i data-icon="log-out"></i>Sign out</button>
     </div>
   </header>
   <main class="wrap">
     <section id="signin" hidden>
-      <div class="signin-box">
-        <div class="art" aria-hidden="true">
-          <svg viewBox="0 0 360 256" class="cards">
-            <defs>
-              <linearGradient id="face" x2="1" y2="1">
-                <stop stop-color="#d6c6ff"/><stop offset=".32" stop-color="#8d67ff"/>
-                <stop offset=".72" stop-color="#6732dc"/><stop offset="1" stop-color="#4221aa"/>
-              </linearGradient>
-              <linearGradient id="rim" x1="0" x2="1" y2="1">
-                <stop stop-color="white"/><stop offset=".45" stop-color="#b6a7ff"/>
-                <stop offset=".65" stop-color="#6d5ce5"/><stop offset="1" stop-color="#f0deff"/>
-              </linearGradient>
-              <linearGradient id="back" x2=".75" y2="1">
-                <stop stop-color="#a1f5ff"/><stop offset=".6" stop-color="#298edc"/><stop offset="1" stop-color="#2538a6"/>
-              </linearGradient>
-              <path id="ticket" d="M-99-68H99Q116-68 116-51V-14a14 14 0 0 0 0 28V51Q116 68 99 68H-99Q-116 68-116 51V14a14 14 0 0 0 0-28V-51Q-116-68-99-68"/>
-              <path id="shine" d="M0-14Q1-1 12 0Q1 1 0 14Q-1 1-12 0Q-1-1 0-14"/>
-            </defs>
-            <g transform="translate(170 107) rotate(12)">
-              <use href="#ticket" fill="url(#back)" stroke="#a2eeff" stroke-width="2"/>
-              <path d="M-84-46h75" stroke="#eaffff" stroke-linecap="round" stroke-width="7"/>
-            </g>
-            <g transform="translate(185 146) rotate(-14)">
-              <use href="#ticket" y="6" fill="#4528a9" stroke="#6d50ed" stroke-width="2"/>
-              <use href="#ticket" fill="url(#face)" stroke="url(#rim)" stroke-width="2.5"/>
-              <path d="M-98 61 10-65h40L-58 61Z" fill="white" opacity=".06"/>
-              <path d="M52-63V63" stroke="#f0ddff" opacity=".65" stroke-width="2.5" stroke-dasharray="6 6"/>
-              <path d="M-57 23-6-23" stroke="url(#rim)" stroke-width="12" stroke-linecap="round"/>
-              <g fill="#f5ecff"><circle cx="-52" cy="-22" r="10"/><circle cx="-11" cy="22" r="10"/></g>
-              <path d="M75-39v78m6-78v78m6-78v78m4-78v78" stroke="#eee6ff" stroke-width="2" opacity=".8"/>
-            </g>
-            <g fill="#fff"><use href="#shine" x="47" y="93"/><use href="#shine" x="273" y="35"/><use href="#shine" x="316" y="170"/></g>
-          </svg>
-        </div>
-        <div class="access">
-          <h1>Reseller sign in</h1>
-          <p>Use your active API key to shop at reseller prices with your bot wallet.</p>
-          <form id="login" autocomplete="off">
-            <label for="key">API key</label>
-            <div class="field"><i data-icon="lock-keyhole"></i><input id="key" type="password" placeholder="Paste your API key" required maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" id="show-key" class="plain" aria-label="Show API key"><i data-icon="eye"></i></button></div>
-            <button class="primary wide">Open panel <i data-icon="arrow-right"></i></button>
-          </form>
-          <small><i data-icon="shield-check"></i>30-minute session. Your key stays out of browser storage.</small>
-          <details><summary>Where do I find my API key?</summary><p>Open {{store}} in Telegram and choose Reseller API → Generate API Key. If you lost the key, rotate it and update any connected apps.</p></details>
-        </div>
+      <div class="access">
+        <h1>Reseller sign in</h1>
+        <p>Use your active API key to shop at reseller prices with your bot wallet.</p>
+        <form id="login" autocomplete="off">
+          <label for="key">API key</label>
+          <div class="field"><i data-icon="lock-keyhole"></i><input id="key" type="password" placeholder="Paste your API key" required maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" id="show-key" class="plain" aria-label="Show API key"><i data-icon="eye"></i></button></div>
+          <button class="primary wide">Open panel <i data-icon="arrow-right"></i></button>
+        </form>
+        <small><i data-icon="shield-check"></i>30-minute session. Your key stays out of browser storage.</small>
+        <details><summary>Where do I find my API key?</summary><p>Open {{store}} in Telegram and choose Reseller API → Generate API Key. If you lost the key, rotate it and update any connected apps.</p></details>
       </div>
       <a class="docs" href="/api/docs" target="_blank" rel="noopener"><i data-icon="book-open"></i>API documentation <i data-icon="arrow-up-right"></i></a>
     </section>
