@@ -19,7 +19,7 @@ PATH = "/reseller/panel"
 COOKIE = "reseller_session"
 TTL = 1800
 PAGE = 20
-ASSETS = {"panel.js", "panel.css", "icons.svg", "brands.svg", "mark.svg", "dm.woff2", "jakarta.woff2"}
+ASSETS = {"panel.js", "panel.css", "icons.svg", "brands.svg", "dm.woff2", "jakarta.woff2"}
 BRANDS = set(re.findall(r'id="([a-z0-9]+)"', (ROOT / "assets/brands.svg").read_text()))
 HEADERS = {
     "Cache-Control": "no-store",

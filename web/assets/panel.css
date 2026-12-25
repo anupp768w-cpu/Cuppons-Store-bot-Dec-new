@@ -26,9 +26,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible,.field:focus-within,i
 .i{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .wrap{max-width:1160px;width:92%;margin:auto}
 header{border-bottom:1px solid var(--line);background:#0e101bba}
-.bar,.brand,.title,.row,.pages,.wallet,nav,.filters,.info,.actions,.step{display:flex;align-items:center;gap:12px}
+.bar,.title,.row,.pages,.wallet,nav,.filters,.info,.actions,.step{display:flex;align-items:center;gap:12px}
 .bar{min-height:78px}
-.brand{font-weight:800;font-size:20px;gap:10px}
+.brand{font-weight:800;font-size:20px}
 .tag,#count{font-size:13px;color:#c7b4ff;border:1px solid #46376b;border-radius:30px;padding:4px 11px;background:#271f43;font-weight:600}
 #exit,#refresh,.check,.title>.plain{margin-left:auto}
 #signin{max-width:500px;margin:clamp(32px,10vh,108px) auto 30px}
@@ -110,7 +110,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 monospace;padding
 #loading{text-align:center;margin:18vh auto}
 @media(max-width:960px){#grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){
-  .bar{min-height:66px;gap:8px}.brand{font-size:16px;gap:6px}.brand img{width:30px;height:30px}
+  .bar{min-height:66px;gap:8px}.brand{font-size:16px}
   .tag,#count{font-size:11px;padding:3px 7px;white-space:nowrap}
   #exit{display:none}
   #signin{margin:24px auto}
