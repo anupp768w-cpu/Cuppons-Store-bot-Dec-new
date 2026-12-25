@@ -69,6 +69,13 @@ class PanelTests(AioHTTPTestCase):
             self.assertEqual(response.status, 200)
             self.assertNotIn(self.key, await response.text())
 
+    async def test_key_instructions_match_the_bot_button(self):
+        for buttons, label in [({}, "API"), ({"api": "Keys & Apps"}, "Keys &amp; Apps")]:
+            with patch.dict(main.S.OVR, {"home": {"buttons": buttons}}):
+                for path in (PATH, "/api/docs"):
+                    page = await (await self.client.get(path)).text()
+                    self.assertIn(f"<b>{label}</b> → <b>Generate API Key</b>", page)
+
     async def test_login_and_origin(self):
         await self.call("/products", status=401)
         await self.call("/login", {"key":"invalid"}, status=401)

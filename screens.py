@@ -41,7 +41,7 @@ REG: dict[str, dict] = {
         ),
         "buttons": {"shop": ("Buy Vouchers", "Shop button"), "wallet": ("Wallet", "Wallet button"),
                     "refer": ("Refer & Earn", "Referral button"), "orders": ("My Orders", "Orders button"),
-                    "support": ("Support", "Support button"), "api": ("Reseller API", "API access button"),
+                    "support": ("Support", "Support button"), "api": ("API", "API access button"),
                     "admin": ("Admin Panel", "Admin button (admins only)"),
                     "language": ("Language", "Opens the language picker"),
                     "website": ("Open Website", "Opens the website in the browser (needs HTTPS)")},

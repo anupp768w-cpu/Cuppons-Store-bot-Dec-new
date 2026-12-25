@@ -249,7 +249,7 @@ Posts are aligned to the clock (IST). Title stays "Hourly Stock Status" only whe
 
 
 ## v26: Reseller API (docs at /api/docs)
-Every bot user can create an API key (bot menu → **Reseller API**) and order through a REST API from their own site, bot or script.
+Every bot user can create an API key (bot menu → **API → Generate API Key**) and order through a REST API from their own site, bot or script.
 Price = normal bot price **− 15%** (never below supplier cost). Paid from the user's bot wallet. **No DB migration, no new packages.**
 Needs webhook mode (a public URL), like the web admin panel.
 
@@ -265,7 +265,7 @@ Needs webhook mode (a public URL), like the web admin panel.
 
 ### Reseller Web Panel
 
-Open **Reseller API → Reseller Web Panel** in Telegram, or visit `/reseller/panel` on the store's HTTPS domain. Use the active key from this store. The panel is served alongside the existing API even if the retail website is off. No new packages or SQL changes are needed.
+Open **API → Reseller Web Panel** in Telegram, or visit `/reseller/panel` on the store's HTTPS domain. Use the active key from this store. The panel is served alongside the existing API even if the retail website is off. No new packages or SQL changes are needed.
 
 - **Products** lists the same catalog and unit prices as `GET /api/v1/products`. The supplier discount and margin rules apply. Private inventory requires reseller opt-in and uses its configured selling price.
 - **Buy with wallet** shows a five-minute quote. Confirmation rechecks stock, quantity and the full API total before using the Telegram cash wallet. A changed total requires a new confirmation. Retries of the same quote use the same order reference.
