@@ -41,6 +41,15 @@ Add Funds order: **UPI (INR) -> CCPayment · USDT**.
 ### Referral
 See [V64 setup](V64.md) for six-character codes and bonus rules. Eligible orders over ₹100 use 2% and orders over ₹300 use 3%, capped by the available bonus. In Admin → Referral bonus, set the USDT amount and select the one product that accepts reward credit.
 
+#### Free Gemini Plus 12M gift (V65)
+
+1. Back up Supabase. On V64, apply [upgrade_v65.sql](upgrade_v65.sql) once in SQL Editor and deploy the bot. Fresh installs use [schema.sql](schema.sql). The gift starts **OFF**. Shopping credit continues in both modes.
+2. Publish the existing Gemini Plus 12M listing in **My Products**. Use a name containing “Gemini”. Keep the 12-month items in that listing. Paid orders and gifts share this stock. The bot never buys supplier stock for a gift.
+3. Set up the required chats, HTTPS invite verification and the announcement group with `/setfeed`. Open **Admin Panel → Referral bonus → Gemini Plus 12M**, select the exact listing, verify the plan and stock, then tap **Confirm & turn ON**. This also starts delivery to existing users with 15 active verified invites. To pause new gifts, tap **Turn OFF** in the same menu.
+4. **Refer & Earn** shows the personal link, progress, shopping credit and gift. Pending and revoked referrals are excluded. Each eligible account gets one free order for life. Low stock, a paused listing or a changed name can hold up delivery. Refill or republish the original listing, or confirm the new listing in Admin. The bot retries automatically and checks eligibility again before delivery.
+
+The bot sends the item privately and saves it in **My Orders**. The group announcement uses a masked name and links back to **Refer & Earn**. If Telegram delivery fails, the completed order is still available. Turning the gift off preserves existing orders, referral counts and credit.
+
 ### Per-product markup
 `/setmarkup gemini_link 35` · `/delmarkup gemini_link` · `/markups`
 Products without an override use `MARKUP_PERCENT`.

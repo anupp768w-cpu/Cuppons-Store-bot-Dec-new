@@ -33,6 +33,7 @@ import stock
 import source_sale
 import supplier_pricing as pricing
 import invites
+import gemini
 from aiogram.types import InlineKeyboardButton, ChatMemberUpdated
 import stock_admin
 import bonus
@@ -664,6 +665,8 @@ async def cmd_start(m: Message, command: CommandObject, dbuser: dict, state: FSM
             dbuser["source"] = src
     track(m.from_user.id, "start", source=src or dbuser.get("source"),
           meta={"arg": arg[:40]} if arg else None)
+    if arg == "gemini_reward":
+        return await referral_view(m, dbuser)
     if arg == "source":
         item = await source_sale.load(db)
         if item["published"]:
@@ -1645,17 +1648,33 @@ async def cb_order_file(cb: CallbackQuery):
 @router.callback_query(F.data == "ref")
 async def cb_ref(cb: CallbackQuery, dbuser: dict):
     await cb.answer()
-    me = await cb.bot.me()
+    return await referral_view(cb, dbuser)
+
+
+async def referral_view(event, dbuser):
     code = dbuser.get("invite_code")
     if not code or not invites_ready():
-        return await show(cb, "Invitations are temporarily unavailable.", kb(nav()))
-    stats = await db._req("POST", "/rpc/invite_stats", body={"p_owner": cb.from_user.id})
+        return await show(event, "Invitations are temporarily unavailable.", kb(nav()))
+    me = await event.bot.me()
+    owner = event.from_user.id
+    stats = await db._req("POST", "/rpc/invite_stats", body={"p_owner": owner})
     payload = stats.get("short_code") or dbuser.get("invite_alias") or "ref_" + code
     link = f"https://t.me/{me.username}?start={payload}"
-    text = invites.program_text(stats, dbuser["bonus_credit"], link)
-    share = "https://t.me/share/url?" + urlencode({"url": link, "text": "Join our store with my invite"})
-    return await show(cb, text, kb([btn("Share invite", url=share, style="primary")],
-                     [btn("Copy link", copy=link), btn("My wallet", "wallet")], nav()))
+    result = await gemini.check(event.bot, db, owner, deliver)
+    rows = []
+    if result["state"] != "off":
+        text = gemini.panel(result, stats, dbuser["bonus_credit"], link)
+        caption = "Join our store and invite 15 verified friends to earn Gemini Plus 12M free!"
+        if result.get("order_id"):
+            rows.append([btn("View my gift", "o:"+result["order_id"], "success", icon="gift")])
+        else:
+            rows.append([btn("Refresh progress", "ref", icon="check")])
+    else:
+        text = invites.program_text(stats, dbuser["bonus_credit"], link)
+        caption = "Join our store with my invite"
+    share = "https://t.me/share/url?" + urlencode({"url": link, "text": caption})
+    return await show(event, text, kb([btn("Share invite", url=share, style="primary", icon="share")],
+                      [btn("Copy link", copy=link), btn("My wallet", "wallet")], *rows, nav()))
 
 
 # ───────────────────────── 11. add funds ─────────────────────────
@@ -5141,6 +5160,15 @@ async def invite_join_prompt(bot, uid):
         reply_markup=fj_markup(missing))
 
 
+async def notify_invite_reward(bot, owner, reward):
+    result = await gemini.check(bot, db, owner, deliver)
+    status = gemini.progress(result) if result["state"] in ("progress", "waiting") else ""
+    extra = f"\n\n{invites.page_emoji('gift')} <b>Gemini Plus 12M</b>\n{status}" if status else ""
+    with suppress(Exception):
+        await bot.send_message(owner, f"<b>✓ Invite verified</b>\n\n+ <b>{invites.amount(reward)}</b> in referral credit{extra}",
+                               reply_markup=kb([btn("View rewards", "ref")]))
+
+
 async def invite_gate(event, u, row):
     bot = event.bot
     callback = isinstance(event, CallbackQuery)
@@ -5189,9 +5217,7 @@ async def invite_gate(event, u, row):
     FJ_OK[u.id] = time.time()+FJ_TTL
     spawn(db.mark_join(u.id))
     if reward:
-        with suppress(Exception):
-            await bot.send_message(owner, f"<b>✓ Invite verified</b>\n\n+ <b>{invites.amount(reward)}</b> in referral credit",
-                                   reply_markup=kb([btn("View rewards", "ref")]))
+        spawn(notify_invite_reward(bot, owner, reward))
     if not reward and not row.get("invite_alias"):
         # Legacy deployments may leave a denied guest pending. Preserve shop access.
         await db._req("PATCH", "/users", params={"tg_id": f"eq.{u.id}", "verified_at": "is.null"},
@@ -6040,11 +6066,14 @@ async def referral_panel():
     status = "Ready" if invites_ready() else "Setup needed · check HTTPS and required chats"
     text = (f"<b>Referral rewards</b>\n\n"
             f"<blockquote>Bonus per verified invite\n<b>{credit_usdt(C.INVITE_REWARD)}</b></blockquote>\n\n"
-            f"Reward product   <b>{name}</b>\n\n"
+            f"Credit applies to   <b>{name}</b>\n\n"
             f"Verification   <b>{status}</b>\nMini App CAPTCHA → Required chats → Credit\n\n"
             "New amounts apply to new signups. Pending invites keep their original bonus.")
-    return text, kb([btn("Change bonus", "refadm:edit", "primary", icon="none")],
-                    [btn("Select reward product", "refadm:products:0", icon="none")],
+    gift = await gemini.settings(db)
+    label = "Setup" if gift is None else ("ON" if gift.get("enabled") else "OFF")
+    return text, kb([btn(f"Gemini Plus 12M · {label}", "refadm:gem:home", "success", icon="gift")],
+                    [btn("Change bonus", "refadm:edit", "primary", icon="none")],
+                    [btn("Choose credit product", "refadm:products:0", icon="none")],
                     [btn("Referral emojis", "reficons", icon="none")],
                     [btn("Required chats", "adm_fj"), btn("View invite page", "ref")],
                     [btn("Back to admin", "adm")])
@@ -6097,6 +6126,9 @@ async def referral_admin(cb: CallbackQuery, state: FSMContext):
     action = cb.data.split(":", 1)[1]
     await state.clear()
     await cb.answer()
+    if action.startswith("gem:"):
+        view = await gemini.admin(db, action[4:], f"bot:{cb.from_user.id}", invites_ready())
+        return await show(cb, *view)
     if action.startswith(("products:", "choose:", "apply:")):
         return await reward_product_picker(cb, action)
     if action == "edit":
@@ -6424,6 +6456,7 @@ def main():
                                     get_suppliers=_supplier_products if C.CUPPON_API_KEY else None))
             spawn(join_watch(bot))
             spawn(watch_invites(bot))
+            spawn(gemini.watch(bot, db, deliver))
             if ccpay:
                 spawn(cc_reconcile(bot))  # polling mode has no webhook: reconciliation credits the deposits
             try:
@@ -6459,6 +6492,7 @@ def main():
                                     get_suppliers=_supplier_products if C.CUPPON_API_KEY else None))
         spawn(join_watch(bot))
         spawn(watch_invites(bot))
+        spawn(gemini.watch(bot, db, deliver))
         if bp_enabled():
             log.info("Binance Pay (amount + Order ID verification) enabled")
         if ccpay:
