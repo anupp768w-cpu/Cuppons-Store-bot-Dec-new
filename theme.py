@@ -30,7 +30,7 @@ GLYPH = {
     "success": "✅", "warning": "⚠️", "money": "💰", "loading": "⏳", "gift": "🎁",
     "cancel": "✖️", "search": "🔍", "next": "›", "prev": "‹", "grid": "▦", "list": "☰", "pay": "💳", "check": "✔️",
     "admin": "⚙️", "category": "▫️", "share": "↗️", "copy": "📋", "bell": "🔔", "tag": "🏷",
-    "upi": "📲", "binance": "🟡", "crypto": "🪙", "cryptobot": "🦋",
+    "upi": "📲", "binance": "🟡", "crypto": "🪙", "cryptobot": "🦋", "gemini": "✨",
     "party": "🎉", "fire": "🔥", "bolt": "⚡", "rocket": "🚀", "diamond": "💎", "lock": "🔒", "star": "⭐",
     "siren": "🚨", "stop": "🚫", "group": "👥", "globe": "🌐",
 }
@@ -120,7 +120,10 @@ def base(e: str) -> str:
 
 
 # Crypto Bot's own custom emoji, as used in https://t.me/CryptoBotEN/360
-DEFAULT_ICONS = {"cryptobot": "5361836987642815474"}
+DEFAULT_ICONS = {
+    "cryptobot": "5361836987642815474",
+    "gemini": "5237697610856304903",  # https://t.me/i/emoji/5237697610856304903.webp
+}
 
 
 def emoji_id(slot: str) -> str | None:

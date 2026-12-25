@@ -1,4 +1,4 @@
-"""One free Gemini Plus 12M order per referrer, independent of shopping credit."""
+"""One free Gemini Plus 12M order per referrer, independent of referral credits."""
 import asyncio
 import json
 import logging
@@ -9,7 +9,7 @@ import config as C
 import feed
 import invites
 import stock
-from theme import btn, kb, pkh, short
+from theme import E, btn, kb, pkh, short
 
 log = logging.getLogger(__name__)
 SETTING = "gemini_reward"
@@ -38,20 +38,20 @@ def progress(result):
 
 def panel(result, stats, balance, link):
     icon = invites.page_emoji
-    intro = ("You earned a free year. Keep inviting friends for shopping credit."
+    intro = ("You earned a free year. Keep inviting friends to earn referral credits."
              if result["state"] == "claimed" else "Invite 15 friends to unlock your one-time gift.")
     return (
-        f"{icon('gift')} <b>Gemini Plus 12M · FREE</b>\n"
+        f"{E('gemini')} <b>Gemini Plus 12M · FREE</b>\n"
         f"{intro}\n\n"
         f"<blockquote>{progress(result)}</blockquote>\n\n"
         f"{icon('group')} Active referrals   <b>{stats['verified']}</b>   ·   Pending   <b>{stats.get('pending', 0)}</b>\n"
-        f"{icon('money')} Per verified invite   <b>{invites.amount(C.INVITE_REWARD)}</b>\n"
-        f"{icon('pay')} Shopping credit   <b>{invites.amount(stats.get('available', balance))}</b>\n\n"
+        f"{icon('gift')} Per verified invite   <b>{invites.amount(C.INVITE_REWARD)}</b>\n"
+        f"{icon('pay')} Referral credits   <b>{invites.amount(stats.get('available', balance))}</b>\n\n"
         f"{icon('share')} <b>Your invite link</b>\n<code>{escape(link)}</code>\n\n"
         f"{icon('star')} <b>How to qualify</b>\n"
         "New friends open your link, pass the CAPTCHA and confirm membership in the required chats. "
         "Only active, verified invites count. Your gift arrives here automatically. "
-        "Keep earning shopping credit after 15."
+        "You keep earning referral credits for every verified invite, even after 15."
     )
 
 
@@ -63,9 +63,9 @@ async def claim(bot, db, owner, deliver):
     oid = result["order_id"]
     try:
         await bot.send_message(owner,
-            f"{invites.page_emoji('gift')} <b>Gemini Plus 12M unlocked!</b>\n\n"
-            "15 verified friends · Your gift is free.\nYour shopping credit stays yours.",
-            reply_markup=kb([btn("View my gift", f"o:{oid}", "success", icon="gift")]))
+            f"{E('gemini')} <b>Gemini Plus 12M unlocked!</b>\n\n"
+            "15 verified friends · Your gift is free.\nYour referral credits stay in your account.",
+            reply_markup=kb([btn("View my gift", f"o:{oid}", "success", icon="gemini")]))
     except Exception:
         log.warning("Gemini winner notice failed for order %s", oid)
     try:
@@ -75,11 +75,11 @@ async def claim(bot, db, owner, deliver):
     try:
         username = (await bot.me()).username
         queued = feed.post(
-            f"{invites.page_emoji('gift')} <b>Gemini Plus 12M unlocked!</b>\n\n"
+            f"{E('gemini')} <b>Gemini Plus 12M unlocked!</b>\n\n"
             f"<b>{feed.mask_name(result.get('first_name'))}</b> earned a free year with 15 verified invites.\n"
-            f"{invites.page_emoji('star')} Invite friends and earn shopping credit too.",
+            f"{invites.page_emoji('star')} Earn referral credits for every verified invite.",
             kb([btn("Get my invite link", url=f"https://t.me/{username}?start=gemini_reward",
-                    style="success", icon="gift")]))
+                    style="success", icon="gemini")]))
     except Exception:
         queued = False
     if not queued:
@@ -139,8 +139,8 @@ async def admin(db, action, actor, ready):
                     "Confirm this is the 12-month Plus plan. Each eligible user gets one free unit, "
                     "including users who already have 15 active verified friends. "
                     "Delivery starts automatically. Out-of-stock gifts retry on restock.\n\n"
-                    "The group sees a masked name. Shopping credit continues.",
-                    kb([btn("Confirm & turn ON", "refadm:gem:enable:"+token(p), "success", icon="gift")],
+                    "The group sees a masked name. You still award referral credits.",
+                    kb([btn("Confirm & turn ON", "refadm:gem:enable:"+token(p), "success", icon="gemini")],
                        [btn("Cancel", "refadm:gem:home")]))
         cfg = {"enabled": True, "key": p["key"], "name": p["name"]}
         await db.set_setting(SETTING, json.dumps(cfg))
@@ -149,9 +149,9 @@ async def admin(db, action, actor, ready):
     rows = []
     if active:
         rows.append([btn("Turn OFF", "refadm:gem:off", "danger", icon="none")])
-    text = (f"{invites.page_emoji('gift')} <b>Gemini Plus 12M · {'ON' if active else 'OFF'}</b>\n\n"
+    text = (f"{E('gemini')} <b>Gemini Plus 12M · {'ON' if active else 'OFF'}</b>\n\n"
             "15 active verified friends · One gift per user\n"
-            "Shopping credit continues even while this gift is off.\n\n")
+            "Users keep earning referral credits while this gift is off.\n\n")
     if cfg.get("key"):
         selected = next((p for p in products if token(p) == token(cfg)), None)
         status = f"{selected['available']} in stock" if selected else "Unavailable · check listing"
@@ -159,7 +159,7 @@ async def admin(db, action, actor, ready):
     if products:
         text += "Choose your published Gemini Plus 12M product to enable delivery."
         rows.extend([btn(f"{short(p['name'], 36)} · {p['available']}", "refadm:gem:select:"+token(p),
-                         icon="gift")] for p in products)
+                         icon="gemini")] for p in products)
     else:
         text += "Publish your Gemini Plus 12M listing in My Products first."
     return text, kb(*rows, back)

@@ -18,6 +18,31 @@ class GeminiTests(IsolatedAsyncioTestCase):
         self.issued = dict(state="awarded", first_name="Ananya", items=["private-link"], order_id="GM123",
                            key=self.product["key"], name=self.product["name"])
 
+    def test_logo_and_distinct_credit_rows_with_saved_theme(self):
+        stats = dict(verified=2, pending=0, available="0.1000")
+        result = dict(state="progress", verified=2)
+        saved = {"money": "111", "pay": "111", "gift": "222", "star": "222"}
+        with (patch.dict(main.CE, {"on": True}), patch.dict(main.EMO, {"check": "333"}, clear=True),
+              patch.dict(main.invites.PAGE_EMOJIS, saved, clear=True),
+              patch.object(main.C, "INVITE_REWARD", "0.0500")):
+            text = gemini.panel(result, stats, 0, "link")
+            self.assertTrue(text.startswith('<tg-emoji emoji-id="5237697610856304903">'))
+            self.assertIn('emoji-id="333">✔️</tg-emoji> Per verified invite   <b>0.0500 USDT', text)
+            self.assertIn('emoji-id="111">💳</tg-emoji> Referral credits   <b>0.1000 USDT', text)
+            self.assertIn("every verified invite, even after 15", text)
+            self.assertNotIn("shopping credit", text.lower())
+            self.assertEqual(main.invites.PAGE_EMOJIS, saved)
+            main.invites.PAGE_EMOJIS["gift"] = "111"
+            self.assertIn('emoji-id="333"', main.invites.page_emoji("gift"))
+            main.invites.PAGE_EMOJIS["gift"] = "444"
+            self.assertIn('emoji-id="444"', main.invites.page_emoji("gift"))
+            main.CE["on"] = False
+            plain = gemini.panel(dict(state="claimed"), stats, 0, "link")
+            self.assertNotIn("<tg-emoji", plain)
+            self.assertIn("🎁 Per verified invite", plain)
+            self.assertIn("💳 Referral credits", plain)
+            self.assertNotIn("shopping credit", plain.lower())
+
     async def test_progress_and_invite_link(self):
         self.db._req.side_effect = [
             dict(version=64, short_code="ABC234", verified=14, pending=7, available=1),
