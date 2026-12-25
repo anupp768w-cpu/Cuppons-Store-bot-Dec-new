@@ -39,6 +39,7 @@ from aiogram.types import CallbackQuery, Message
 from aiohttp import web
 
 import config as C
+import screens
 import stock
 import supplier_pricing as pricing
 import theme as T
@@ -522,7 +523,8 @@ DOCS_FILE = Path(__file__).parent / "apidocs.html"
 
 def render_docs() -> str:
     t = DOCS_FILE.read_text(encoding="utf-8")
-    rep = {"__BASE__": base_url() if C.BASE_URL else "https://YOUR-DOMAIN/api/v1", "__DISC__": dstr(C.API_DISCOUNT), "__BOT__": esc(C.BOT_NAME),
+    rep = {"__API_BUTTON__": esc(screens.current_label("home", "api")),
+           "__BASE__": base_url() if C.BASE_URL else "https://YOUR-DOMAIN/api/v1", "__DISC__": dstr(C.API_DISCOUNT), "__BOT__": esc(C.BOT_NAME),
            "__RATE__": str(int(C.API_RATE)), "__VERSION__": VERSION, "__INFLIGHT__": str(MAX_INFLIGHT)}
     for k, v in rep.items():
         t = t.replace(k, v)

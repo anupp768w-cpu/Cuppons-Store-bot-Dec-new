@@ -11,6 +11,7 @@ from aiohttp import web
 
 import config as C
 import resellerapi as api
+import screens
 import theme
 
 log = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ class Panel:
 
     async def index(self, request):
         markup = (ROOT / "panel.html").read_text(encoding="utf-8")
+        markup = markup.replace("{{api_button}}", html.escape(screens.current_label("home", "api")))
         return web.Response(text=markup.replace("{{store}}", html.escape(C.BOT_NAME)), content_type="text/html")
 
     async def asset(self, request):
