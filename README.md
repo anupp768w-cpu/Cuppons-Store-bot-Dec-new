@@ -263,6 +263,17 @@ Needs webhook mode (a public URL), like the web admin panel.
 - Env (optional defaults): `API_ENABLED`, `API_DISCOUNT_PERCENT`, `API_MIN_MARGIN_PERCENT`, `API_RATE_PER_MIN`.
 
 
+### Reseller Web Panel
+
+Open **Reseller API → Reseller Web Panel** in Telegram, or visit `/reseller/panel` on the store's HTTPS domain. Use the active key from this store. The panel is served alongside the existing API even if the retail website is off. No new packages or SQL changes are needed.
+
+- **Products** lists the same catalog and unit prices as `GET /api/v1/products`. The supplier discount and margin rules apply. Private inventory requires reseller opt-in and uses its configured selling price.
+- **Buy with wallet** shows a five-minute quote. Confirmation rechecks stock, quantity and the full API total before using the Telegram cash wallet. A changed total requires a new confirmation. Retries of the same quote use the same order reference.
+- **Purchases** includes the signed-in account's panel and API orders. Open an order to check its status or copy a completed delivery. If a payment is interrupted, check here before starting another order.
+- **Security** lets the reseller sign out, revoke other panel sessions or rotate their key. Rotation also affects connected bots and websites. Copy the replacement when shown and update those integrations.
+
+Set `WEBHOOK_BASE_URL` to the public HTTPS origin or use Render's automatic URL. Each browser receives a random, HTTP-only cookie for 30 minutes. Sessions and quotes are held in the single bot process and end on restart. Key revocation and rotation invalidate access. The raw API key is never written to browser storage or a URL.
+
 ## v27: "Stock Alert!" + Stop Alerts, Join-group messages
 **Pehle Supabase SQL Editor me `schema.sql` ka last block (v27) run karo** (2 naye column: `alerts_off`, `join_nudged_at`; safe to re-run). Naya package nahi chahiye.
 
