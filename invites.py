@@ -189,7 +189,7 @@ def amount(value):
 
 
 PAGE_LABELS = {
-    "money": "Refer & Earn", "gift": "Per verified invite", "pay": "Reward balance",
+    "money": "Refer & Earn", "gift": "Per verified invite", "pay": "Referral credits",
     "group": "Active referrals", "share": "Your invite link", "star": "How to earn",
 }
 PAGE_EMOJIS: dict[str, str] = {}
@@ -227,6 +227,15 @@ async def set_page_emoji(db, slot, emoji_id):
 
 
 def page_emoji(slot):
+    # Older themes sometimes assigned the same premium card to multiple rows.
+    # Preserve the saved choices and resolve duplicates only when rendering.
+    if slot == "gift":
+        lookup = PAGE_EMOJIS.get if PAGE_EMOJIS else theme.emoji_id
+        gift = lookup("gift")
+        if gift and gift in (lookup("pay"), lookup("star")):
+            if theme.emoji_id("check") != lookup("pay"):
+                return theme.E("check")
+            return theme.GLYPH["gift"]
     return theme.E(slot, icons=PAGE_EMOJIS or None)
 
 
@@ -235,9 +244,9 @@ def program_text(stats, balance, link):
     modern = stats.get("version", 0) >= 63
     return (
         f"{page_emoji('money')} <b>Refer &amp; Earn</b>\n"
-        "Earn shopping credit for eligible purchases. Your cash balance stays separate.\n\n"
+        "Earn referral credits for eligible purchases. Your cash balance stays separate.\n\n"
         f"<blockquote>{page_emoji('gift')} Per verified invite   <b>{amount(C.INVITE_REWARD)}</b>\n"
-        f"{page_emoji('pay')} Reward balance   <b>{amount(stats.get('available', balance))}</b>\n"
+        f"{page_emoji('pay')} Referral credits   <b>{amount(stats.get('available', balance))}</b>\n"
         f"{page_emoji('group')} {'Active' if modern else 'Verified'} referrals   <b>{stats['verified']}</b></blockquote>\n\n"
         f"{page_emoji('share')} <b>Your invite link</b>\n<code>{escape(link)}</code>\n\n"
         f"{page_emoji('star')} <b>How to earn</b>\n"

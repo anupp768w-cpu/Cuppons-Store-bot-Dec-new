@@ -1666,7 +1666,7 @@ async def referral_view(event, dbuser):
         text = gemini.panel(result, stats, dbuser["bonus_credit"], link)
         caption = "Join our store and invite 15 verified friends to earn Gemini Plus 12M free!"
         if result.get("order_id"):
-            rows.append([btn("View my gift", "o:"+result["order_id"], "success", icon="gift")])
+            rows.append([btn("View my gift", "o:"+result["order_id"], "success", icon="gemini")])
         else:
             rows.append([btn("Refresh progress", "ref", icon="check")])
     else:
@@ -5163,7 +5163,7 @@ async def invite_join_prompt(bot, uid):
 async def notify_invite_reward(bot, owner, reward):
     result = await gemini.check(bot, db, owner, deliver)
     status = gemini.progress(result) if result["state"] in ("progress", "waiting") else ""
-    extra = f"\n\n{invites.page_emoji('gift')} <b>Gemini Plus 12M</b>\n{status}" if status else ""
+    extra = f"\n\n{E('gemini')} <b>Gemini Plus 12M</b>\n{status}" if status else ""
     with suppress(Exception):
         await bot.send_message(owner, f"<b>✓ Invite verified</b>\n\n+ <b>{invites.amount(reward)}</b> in referral credit{extra}",
                                reply_markup=kb([btn("View rewards", "ref")]))
@@ -6071,7 +6071,7 @@ async def referral_panel():
             "New amounts apply to new signups. Pending invites keep their original bonus.")
     gift = await gemini.settings(db)
     label = "Setup" if gift is None else ("ON" if gift.get("enabled") else "OFF")
-    return text, kb([btn(f"Gemini Plus 12M · {label}", "refadm:gem:home", "success", icon="gift")],
+    return text, kb([btn(f"Gemini Plus 12M · {label}", "refadm:gem:home", "success", icon="gemini")],
                     [btn("Change bonus", "refadm:edit", "primary", icon="none")],
                     [btn("Choose credit product", "refadm:products:0", icon="none")],
                     [btn("Referral emojis", "reficons", icon="none")],
