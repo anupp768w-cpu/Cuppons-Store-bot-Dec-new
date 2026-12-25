@@ -57,7 +57,7 @@ class GeminiTests(IsolatedAsyncioTestCase):
         for expected in ("Gemini Plus 12M", "14/15", "1 more verified friend", "USDT", "CAPTCHA", "Pending"):
             self.assertIn(expected, text)
         self.assertIn("https://t.me/store?start=ABC234", text)
-        self.assertIn("ref", [b.callback_data for row in keys.inline_keyboard for b in row])
+        self.assertNotIn("ref", [b.callback_data for row in keys.inline_keyboard for b in row])
         self.assertEqual(self.db._req.await_args.kwargs["body"], {"p_owner": 42})
 
     async def test_winner_gets_private_items_and_ordinary_credit_only_one_announcement(self):
