@@ -1667,8 +1667,6 @@ async def referral_view(event, dbuser):
         caption = "Join our store and invite 15 verified friends to earn Gemini Plus 12M free!"
         if result.get("order_id"):
             rows.append([btn("View my gift", "o:"+result["order_id"], "success", icon="gemini")])
-        else:
-            rows.append([btn("Refresh progress", "ref", icon="check")])
     else:
         text = invites.program_text(stats, dbuser["bonus_credit"], link)
         caption = "Join our store with my invite"
