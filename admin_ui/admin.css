@@ -512,7 +512,7 @@ dialog .copy-ref{font-weight:620}
 }
 [data-theme=dark]{
  --canvas:#0c1616;--surface:#142120;--raise:#192a28;--ink:#edf7f1;--tx2:#c3d4ce;--mu:#a1b5ae;
- --ac:#87e3bd;--ac2:#a0f4cf;--ac-soft:#1c3a33;--violet:#87e3bd;--prior:#839c95;
+ --ac:#87e3bd;--gr:#68e3b5;--ac2:#a0f4cf;--ac-soft:#1c3a33;--violet:#87e3bd;--prior:#839c95;
  --line:#293b37;--line2:#3b514c;--chart-grid:#30463f;--sh1:none
 }
 .main{max-width:1500px;margin:auto}
