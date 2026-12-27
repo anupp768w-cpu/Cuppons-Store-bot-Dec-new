@@ -238,17 +238,28 @@
   const money = () => metric === "revenue" || metric === "profit";
   function format(value, compact=false) {
     if (Math.abs(value) < .005) value = 0;
-    const number = Math.abs(value).toLocaleString("en-IN", {
+    const number = Math.abs(value).toLocaleString(compact ? "en-IN" : "en-US", {
       notation: compact && Math.abs(value)>=1000 ? "compact" : "standard", maximumFractionDigits:2
     });
     return (value<0 ? "−" : "")+(money() ? "₹" : "")+number;
+  }
+  function readout(visible) {
+    if (!compare) return;
+    const total = [...measures].find(btn => btn.dataset.measure === metric).querySelector("strong").textContent;
+    const fullPeriod = mode === "running" && index === data.length - 1;
+    $("#period-value").textContent = !visible || fullPeriod ? total : format(datasets[0][index]);
+    $("#period-caption").textContent = visible
+      ? (mode === "running" ? "Through " : "") + dates[index]
+      : "Last " + data.length + " days";
   }
   function inspect(i, visible=true) {
     if (!scales) return;
     index = Math.max(0, Math.min(data.length-1,i));
     const x = scales[0][index][0];
+    readout(visible);
     const lines = datasets.map((set,k) =>
-      dayLabel((k ? previous : data)[index])+"   "+format(set[index]));
+      dayLabel((k ? previous : data)[index])+"   "+
+      (compare && visible && !k ? $("#period-value").textContent : format(set[index])));
     const label = [fields[metric][1]+(mode === "running" ? " · cumulative" : ""), ...lines].join("\n");
     plot.setAttribute("aria-valuenow",index+1);
     plot.setAttribute("aria-valuetext",label);
@@ -258,7 +269,8 @@
     add(cursor,"line",{x1:x,x2:x,y1:topY,y2:bottom,stroke:"var(--mu)","stroke-dasharray":"4 4"});
     datasets.forEach((_,k) => add(cursor,"circle",{cx:x,cy:scales[k][index][1],r:4.5,
       fill:palette[k],stroke:"var(--surface)","stroke-width":2}));
-    tip.textContent = label;
+    tip.textContent = compare && lines.length > 1 ? "Previous period\n" + lines[1] : label;
+    if (compare && lines.length === 1) tip.hidden = true;
     tip.style.left = Math.max(0, x+tip.offsetWidth+16>plot.clientWidth ? x-tip.offsetWidth-12 : x+12)+"px";
   }
   function draw() {
@@ -301,6 +313,7 @@
     }
     line(svg,"area",scales[0],palette[0],true,py(Math.max(0,min)),2.7);
     const [cx,cy] = scales[0][scales[0].length-1];
+    if (compare) add(svg,"circle",{cx,cy,r:9,fill:palette[0],opacity:.16});
     add(svg,"circle",{cx,cy,r:4.5,fill:palette[0],stroke:"var(--surface)","stroke-width":2});
     cursor = add(svg,"g",{});
     inspect(index,document.activeElement===plot);
@@ -309,6 +322,9 @@
     buttons.forEach(b => b.setAttribute("aria-pressed",String(b===btn)));
     saveView();
     draw();
+    if (svg.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      svg.animate([{opacity:.46},{opacity:1}],{duration:200,easing:"ease-out"});
+    }
   }
   modes.forEach(btn => {
     btn.onclick = () => {
@@ -318,6 +334,15 @@
     };
   });
   measures.forEach(btn => {
+    const trace = btn.querySelector(".trace");
+    if (trace) {
+      const samples = values(data, fields[btn.dataset.measure][0], false);
+      const lo = Math.min(...samples), span = Math.max(...samples) - lo;
+      const points = samples.map((value,i) => [
+        2 + 88 * i / Math.max(1, samples.length - 1), span ? 28 - 24 * (value - lo) / span : 16
+      ]);
+      line(trace, "mini-" + btn.dataset.measure, points, "currentColor", true, 32, 1.8);
+    }
     btn.onclick = () => {
       metric = btn.dataset.measure;
       choose(measures,btn);
@@ -330,6 +355,12 @@
     inspect(Math.round((pos-left)/(right-left)*(data.length-1)));
   }
   plot.onpointermove = plot.onpointerdown = move;
+  plot.onpointercancel = () => inspect(index,false);
+  if (compare) {
+    document.addEventListener("pointerdown", event => {
+      if (!plot.contains(event.target) && scales) inspect(index,false);
+    });
+  }
   plot.onpointerleave = event => { if(event.pointerType==="mouse") inspect(index,false); };
   plot.onfocus = () => inspect(index);
   plot.onblur = () => inspect(index,false);

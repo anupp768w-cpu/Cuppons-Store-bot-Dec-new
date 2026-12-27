@@ -91,8 +91,8 @@ except OSError:
 
 def ui_files(prefix):
     return (f'<link rel="icon" href="{prefix}/ui/mark.svg">'
-            f'<link rel="stylesheet" href="{prefix}/ui/admin.css">'
-            f'<script src="{prefix}/ui/admin.js" defer></script>')
+            f'<link rel="stylesheet" href="{prefix}/ui/admin.css?v=studio2">'
+            f'<script src="{prefix}/ui/admin.js?v=studio2" defer></script>')
 
 
 THEME_JS = """<script>(function(){try{var t=localStorage.getItem('adm-theme');if(!t)t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
@@ -176,15 +176,15 @@ def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{e(title)} · {bn}</title>{THEME_JS}{ui_files(prefix)}</head><body>
 <div class="app"><aside class="side" id="sidebar">
-<a class="brand" href="{prefix}/"><img src="{prefix}/ui/mark.svg" width="38" height="38" alt=""><div><b>{bn}</b><small>Admin panel</small></div></a>
+<a class="brand" href="{prefix}/"><img src="{prefix}/ui/mark.svg" width="38" height="38" alt=""><div><b>{bn}</b>{status}</div></a>
 <button type="button" class="ib" id="close-menu" aria-label="Close menu">{ic("close")}</button>
 <nav class="nav" aria-label="Admin navigation">{nav}</nav>
-<div class="side-foot"><div class="avatar">A</div><div class="who">Administrator<small>Store admin</small></div>
+<div class="side-foot"><div class="avatar">A</div><div class="who">Administrator<small>Store workspace</small></div>
 <form method="post" action="{prefix}/logout">{hidden(csrf)}<button class="ib" title="Log out" aria-label="Log out">{ic("logout")}</button></form></div></aside>
 <div class="stage"><header class="top">
 <button class="ib" id="menu" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">{ic("menu")}</button>
-<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Search the store…</span><kbd>Ctrl K</kbd></button>
-<div class="top-space"></div>{status}
+<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Search orders, customers, products</span><kbd>Ctrl K</kbd></button>
+<div class="top-space"></div>
 <button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon","night")}{ic("sun","day")}</button>
 <details class="actions"><summary class="btn" aria-label="Quick actions">{ic("plus")}<span>Quick actions</span></summary>
 <div><a href="{prefix}/inventory?key=new">{ic("box")}Add product</a>
@@ -269,7 +269,8 @@ def metric(label, key, icon, period, previous):
             f'aria-controls="growth-chart"><span class="measure-name">{ic(icon)}{e(label)}</span>'
             f'<strong>{fmt(value)}</strong><span class="comparison"><span class="delta {direction}" '
             f'aria-label="{direction} {change}">{arrow}{change}</span>'
-            f'<small>vs {fmt(prior)}</small></span></button>')
+            f'<small>vs {fmt(prior)}</small></span>'
+            f'<svg class="trace {direction}" viewBox="0 0 92 32" aria-hidden="true"></svg></button>')
 
 
 def report_csv(series):
@@ -300,15 +301,19 @@ def trend_chart(series, previous):
         <button type="button" aria-pressed="false" data-mode="running">Cumulative</button>
       </div>
     </div>
-    <div class="growth-key"><span>Selected period</span>
-      <label><input type="checkbox" id="compare" checked>Previous period</label>
+    <div class="readout">
+      <strong id="period-value">{inr_only(sum(day["revenue"] for day in series))}</strong>
+      <span id="period-caption">Last {len(series)} days</span>
     </div>
     <div class="plot" data-points="{e(json.dumps(points))}" data-previous="{e(json.dumps(comparison))}"
       role="slider" tabindex="0" aria-labelledby="growth-heading" aria-valuemin="1" aria-valuemax="{len(series)}"
       aria-valuenow="{len(series)}" aria-describedby="growth-hint">
       <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div>
     </div>
-    <div id="growth-hint">Tap a date or use the arrow keys for details. Today is still in progress (UTC).</div>
+    <div class="growth-key"><span>Selected period</span>
+      <label><input type="checkbox" id="compare" checked>Previous period</label>
+      <small id="growth-hint">Today is in progress · UTC</small>
+    </div>
     </div>"""
 
 
@@ -341,7 +346,7 @@ def order_feed(x, orders):
         oid, name = o["order_id"], o["product_name"] or "Unknown product"
         due = o["charged"] if o["charged"] is not None else o["held"]
         rows.append([f'<a href="{x.p}/orders?{e(urlencode({"q": oid}))}">{e(oid)}</a>',
-                     f'<div class="order-name" title="{e(name)}">{e(name)}</div>',
+                     f'<div class="recent-item">{product_icon(name, x.p)}<div class="order-name" title="{e(name)}">{e(name)}</div></div>',
                      inr_only(due or 0), status_pill(o["status"])])
     return (f'<section class="panel order-feed"><div class="section-title"><h2>Recent orders</h2>'
             f'<a href="{x.p}/orders">View all {ic("arrow")}</a></div>'
@@ -368,7 +373,8 @@ def attention(x, review, alerts):
     rows = "".join(f'<a href="{x.p}/{url}">{ic(icon)}{label}'
                    f'<b class="{"flagged" if count else ""}">{count if count is not None else "Unavailable"}</b>'
                    f'{ic("right")}</a>' for label, url, icon, count in links)
-    return (f'<section class="panel attention"><h2>Needs attention</h2>{rows}</section>')
+    return (f'<section class="attention"><h2>Needs attention</h2>{rows}'
+            f'<a href="{x.p}/inventory" class="manage-link">Manage inventory {ic("arrow")}</a></section>')
 
 
 def lifetime(st):
@@ -434,11 +440,12 @@ async def r_dashboard(x, days=14, rank="sales"):
     ]
     links = "".join(f'<a href="#{key}" aria-controls="{key}">{label}</a>' for key, label, _ in views)
     panels = "".join(f'<div class="report-view" id="{key}">{body}</div>' for key, _, body in views)
-    return (head("Dashboard", subtitle, tools)
-            + f'<section class="growth"><div class="measures" role="group" aria-label="Growth metric">{measures}</div>'
-            + trend_chart(period, previous) + '</section>'
-            + attention(x, int(st["review"]), alerts)
-            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>')
+    return (head("Store overview", subtitle, tools)
+            + '<section class="growth">' + trend_chart(period, previous)
+            + f'<div class="measures" role="group" aria-label="Growth metric">{measures}</div></section>'
+            + '<div class="operations">'
+            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>'
+            + attention(x, int(st["review"]), alerts) + '</div>')
 
 
 def user_overview(total, counts):
