@@ -460,45 +460,63 @@ class DB:
             params["status"] = f"eq.{status}"
         return await self._req("GET", "/deposits", params=params)
 
-    async def user_signups(self, days, *, today=None):
+    async def user_signups(self, days, *, today=None, hourly=False):
         """All registered accounts by UTC creation date, including days with zero signups."""
         if today is None:
             today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         start = today - timedelta(days=days - 1)
-        counts = {(start + timedelta(days=i)).date().isoformat(): 0 for i in range(days)}
-        users = await self._fetch_all("/users", {"select": "created_at",
-            "created_at": "gte." + start.isoformat()}, "created_at,tg_id")
+        if hourly:
+            counts = {(start + timedelta(hours=i)).strftime("%Y-%m-%dT%H"): 0 for i in range(24 * days)}
+        else:
+            counts = {(start + timedelta(days=i)).date().isoformat(): 0 for i in range(days)}
+        params = {"select": "created_at"}
+        if days:
+            params["created_at"] = "gte." + start.isoformat()
+        users = await self._fetch_all("/users", params, "created_at,tg_id")
         for user in users:
-            day = str(user["created_at"])[:10]
-            if day in counts:
-                counts[day] += 1
+            day = str(user["created_at"])[:13 if hourly else 10]
+            if not days or day in counts:
+                counts[day] = counts.get(day, 0) + 1
         return counts
 
     async def series(self, days: int = 14):
         series, _ = await self.sales_report(days)
         return series
 
-    async def sales_report(self, days: int, *, product_days: int = 0):
-        """Daily UTC metrics plus product totals for the trailing reporting window."""
+    async def sales_report(self, days: int, *, product_days: int | None = None, hourly=False):
+        """Zero days selects all history. Omit product_days for a totals-only CSV."""
         products = {}
-        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        now = datetime.now(timezone.utc)
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
         start = today - timedelta(days=days-1)
-        since = "gte." + start.isoformat()
-        fields = "created_at,charged,cost_usdt" + (",product_name,quantity" if product_days else "")
-        rank_from = (today - timedelta(days=product_days - 1)).date().isoformat()
-        orders = await self._fetch_all("/orders", {"select": fields,
-            "status": "eq.completed", "created_at": since}, "created_at,id")
-        counts = await self.user_signups(days, today=today)
+        fields = "created_at,charged,cost_usdt" + (",product_name,quantity" if product_days is not None else "")
+        rank_from = (today - timedelta(days=product_days - 1)).date().isoformat() if product_days else ""
+        params = {"select": fields, "status": "eq.completed"}
+        if days:
+            params["created_at"] = "gte." + start.isoformat()
+        orders = await self._fetch_all("/orders", params, "created_at,id")
+        counts = await self.user_signups(days, today=today, hourly=hourly)
+        if not days:
+            # Include quiet days, even when there are no orders or no users yet.
+            first = min(counts, default=today.date().isoformat())
+            if orders:  # fetched in chronological order
+                first = min(first, str(orders[0]["created_at"])[:10])
+            start_date = datetime.fromisoformat(first).date()
+            dates = (start_date + timedelta(days=i) for i in range((today.date() - start_date).days + 1))
+            counts = {d.isoformat(): counts.get(d.isoformat(), 0) for d in dates}
+        if hourly:
+            current = now.strftime("%Y-%m-%dT%H")
+            counts = {hour: n for hour, n in counts.items() if hour <= current}
         out = {day: {"day": day, "revenue": Decimal(0), "profit": Decimal(0), "orders": 0, "users": count}
                for day, count in counts.items()}
         for o in orders:
-            k = str(o["created_at"])[:10]
+            k = str(o["created_at"])[:13 if hourly else 10]
             if k in out:
                 ch = _dec(o["charged"] or 0)
                 out[k]["revenue"] += ch
                 out[k]["profit"] += ch - _dec(o["cost_usdt"] or 0)
                 out[k]["orders"] += 1
-                if product_days and k >= rank_from:
+                if product_days is not None and k >= rank_from:
                     name = o["product_name"] or "Unknown product"
                     item = products.setdefault(name, dict(name=name, qty=0, revenue=Decimal(0)))
                     item["qty"] += int(o["quantity"] or 0)

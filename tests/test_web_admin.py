@@ -38,6 +38,74 @@ class AdminUITests(AioHTTPTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         return await response.text()
 
+    async def test_all_time_default_and_daily_export(self):
+        db = object.__new__(DB)
+        today = datetime.now(timezone.utc).date()
+        old = (today - timedelta(days=124)).isoformat()
+        orders = [dict(created_at=old, charged="16", cost_usdt=7, product_name="Early", quantity=1)]
+        db._fetch_all = AsyncMock(side_effect=[orders, [{"created_at": today.isoformat()}]])
+        series, products = await db.sales_report(0, product_days=0)
+        self.assertEqual(series[0]["day"], old)
+        self.assertEqual(series[0]["revenue"], 16)
+        self.assertEqual(series[1]["revenue"], 0)
+        self.assertEqual(series[-1]["users"], 1)
+        self.assertEqual(products[0]["name"], "Early")
+        for call in db._fetch_all.await_args_list:
+            self.assertNotIn("created_at", call.args[1])
+        self.db.sales_report.return_value = series, products
+        with patch.object(admin.stock, "listings", AsyncMock(return_value=[])), patch.dict(admin.RATE, inr=Decimal(90)):
+            page = await self.get("/")
+        self.db.sales_report.assert_awaited_once_with(0, product_days=0)
+        self.assertIn('<option value="0" selected>All time</option>', page)
+        self.assertIn("All-time revenue", page)
+        self.assertIn("₹1,440", page)
+        self.assertIn("16.00 USDT", page)
+        self.assertIn('data-interval="Monthly"', page)
+        self.assertNotIn('data-spark', page)
+        for key in ("recent", "products", "credits", "totals"):
+            self.assertIn(f'aria-controls="{key}"', page)
+        self.db.series.return_value = series
+        rows = list(csv.reader(io.StringIO(await self.get("/?export=csv"))))
+        self.db.series.assert_awaited_once_with(0)
+        self.assertEqual(rows[1][0], old)
+        self.assertEqual(len(rows), len(series) + 1)
+
+    async def test_today_counts_only_elapsed_utc_hours(self):
+        db = object.__new__(DB)
+        orders = [dict(created_at=f"2026-04-{day}T{hour}:30:00+00:00", product_name=name, quantity=1,
+                       charged=value, cost_usdt=1)
+                  for day, hour, name, value in [(10, "23", "Yesterday", 12), (11, "00", "First", 2),
+                                                 (11, "08", "Second", 3)]]
+        db._fetch_all = AsyncMock(side_effect=[orders, [dict(created_at=row["created_at"]) for row in orders]])
+        with patch("db.datetime") as clock:
+            clock.now.return_value = datetime(2026, 4, 11, 8, 45, tzinfo=timezone.utc)
+            series, products = await db.sales_report(2, product_days=1, hourly=True)
+        self.assertEqual(len(series), 24 + 9)
+        self.assertEqual(series[24]["day"], "2026-04-11T00")
+        self.assertEqual(series[-1]["day"], "2026-04-11T08")
+        self.assertEqual(sum(r["users"] for r in series[24:]), 2)
+        self.assertEqual([p["name"] for p in products], ["First", "Second"])
+        self.db.sales_report.return_value = series, products
+        with patch.object(admin.stock, "listings", AsyncMock(return_value=[])), patch.dict(admin.RATE, inr=Decimal(90)):
+            page = await self.get("/?days=1")
+        self.db.sales_report.assert_awaited_once_with(2, product_days=1, hourly=True)
+        self.assertIn('<option value="1" selected>Today</option>', page)
+        self.assertIn("5.00 USDT", page)
+        self.assertIn('data-interval="Hourly"', page)
+        self.assertIn("₹450", page)
+        self.assertNotIn("17.00 USDT", page)
+        self.assertIn('aria-valuemax="1"', admin.trend_chart(series[24:25]))
+
+    async def test_empty_store_has_zero_totals_and_no_invalid_chart(self):
+        db = object.__new__(DB)
+        db._fetch_all = AsyncMock(return_value=[])
+        series, products = await db.sales_report(0, product_days=0)
+        self.assertEqual(len(series), 1)
+        self.assertEqual(series[0]["orders"], 0)
+        self.assertEqual(products, [])
+        self.assertIn('aria-valuemax="1"', admin.trend_chart(series))
+        self.assertEqual(admin.attention(SimpleNamespace(p="/admin"), 0, []), "")
+
     async def test_users_graph_is_store_wide_and_filters_persist(self):
         counts = {f"2026-05-{i:02}": i for i in range(1, 8)}
         self.db.user_signups.return_value = counts

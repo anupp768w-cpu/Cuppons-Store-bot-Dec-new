@@ -214,7 +214,7 @@
       sessionStorage.setItem("admin-growth", JSON.stringify([metric,mode,compare.checked]));
     } catch {}
   }
-  if (compare) {
+  if (compare && previous.length) {
     try {
       const [field, style, paired] = JSON.parse(sessionStorage.getItem("admin-growth") || "[]");
       if ([...measures].some(b => b.dataset.measure === field)) metric = field;
@@ -225,9 +225,13 @@
     modes.forEach(b => b.setAttribute("aria-pressed",String(b.dataset.mode === mode)));
   }
   const palette = ["var(--violet)", "var(--prior)"];
+  const interval = plot.dataset.interval;
+  const dateFormat = new Intl.DateTimeFormat("en-GB", interval === "Monthly"
+    ? {month:"short", year:"2-digit", timeZone:"UTC"} : {day:"numeric", month:"short",timeZone:"UTC"});
   function dayLabel(row) {
-    return new Date(row[0]+"T00:00:00Z").toLocaleDateString("en-GB",
-      {day:"numeric", month:"short", timeZone:"UTC"});
+    if (interval === "Hourly") return row[0].slice(11)+":00";
+    const label = dateFormat.format(new Date(row[0]+"T00:00:00Z"));
+    return interval === "Monthly" ? label.replace(" ", " ’") : label;
   }
   function values(rows, field, cumulative) {
     let sum = 0;
@@ -243,34 +247,26 @@
     });
     return (value<0 ? "−" : "")+(money() ? "₹" : "")+number;
   }
-  function readout(visible) {
-    if (!compare) return;
-    const total = [...measures].find(btn => btn.dataset.measure === metric).querySelector("strong").textContent;
-    const fullPeriod = mode === "running" && index === data.length - 1;
-    $("#period-value").textContent = !visible || fullPeriod ? total : format(datasets[0][index]);
-    $("#period-caption").textContent = visible
-      ? (mode === "running" ? "Through " : "") + dates[index]
-      : "Last " + data.length + " days";
-  }
   function inspect(i, visible=true) {
     if (!scales) return;
     index = Math.max(0, Math.min(data.length-1,i));
     const x = scales[0][index][0];
-    readout(visible);
-    const lines = datasets.map((set,k) =>
-      dayLabel((k ? previous : data)[index])+"   "+
-      (compare && visible && !k ? $("#period-value").textContent : format(set[index])));
+    const lines = datasets.map((set,k) => {
+      const date = dayLabel((k ? previous : data)[index]);
+      const prefix = k && interval === "Hourly" ? "Yesterday " : "";
+      return prefix + date + "   " + format(set[index]);
+    });
     const label = [fields[metric][1]+(mode === "running" ? " · cumulative" : ""), ...lines].join("\n");
     plot.setAttribute("aria-valuenow",index+1);
     plot.setAttribute("aria-valuetext",label);
     tip.hidden = !visible;
     cursor.replaceChildren();
     if (!visible) return;
+    svg.querySelector(".traces").style.animation = "none";
     add(cursor,"line",{x1:x,x2:x,y1:topY,y2:bottom,stroke:"var(--mu)","stroke-dasharray":"4 4"});
     datasets.forEach((_,k) => add(cursor,"circle",{cx:x,cy:scales[k][index][1],r:4.5,
       fill:palette[k],stroke:"var(--surface)","stroke-width":2}));
-    tip.textContent = compare && lines.length > 1 ? "Previous period\n" + lines[1] : label;
-    if (compare && lines.length === 1) tip.hidden = true;
+    tip.textContent = label;
     tip.style.left = Math.max(0, x+tip.offsetWidth+16>plot.clientWidth ? x-tip.offsetWidth-12 : x+12)+"px";
   }
   function draw() {
@@ -281,7 +277,7 @@
     const [field, name] = fields[metric];
     if (compare) $("#growth-heading").textContent = name;
     datasets = [values(data, field, mode === "running")];
-    if (compare && compare.checked) datasets.push(values(previous, field, mode === "running"));
+    if (compare && compare.checked && previous.length) datasets.push(values(previous, field, mode === "running"));
     const high = Math.max(0,...datasets.flat());
     const low = mode === "total" ? Math.max(0,Math.min(...datasets[0])-1) : Math.min(0,...datasets.flat());
     const rough = (high-low || 4) / 4;
@@ -292,8 +288,8 @@
     const min = Math.floor(low/step)*step;
     const max = Math.ceil(high/step)*step || (low<0 ? 0 : 4*step);
     left = Math.max(format(min,mode!=="total").length,format(max,mode!=="total").length)*7+13;
-    right = w-21; topY = 10; bottom = h-29;
-    const px = i => left+(right-left)*i/Math.max(1,data.length-1);
+    right = w-(interval === "Monthly" ? 27 : 21); topY = 10; bottom = h-29;
+    const px = i => data.length === 1 ? (left+right)/2 : left+(right-left)*i/(data.length-1);
     const py = v => topY+(bottom-topY)*(max-v)/(max-min);
     for (let v=min; v<=max+step/2; v+=step) {
       const y = py(v);
@@ -301,20 +297,22 @@
       add(svg,"text",{x:left-10,y:y+4,"text-anchor":"end"},format(Math.abs(v)<.0001?0:v,mode!=="total"));
     }
     const spacing = Math.max(1,Math.ceil(56*(data.length-1)/(right-left)));
-    const count = Math.max(2,Math.floor((data.length-1)/spacing)+1);
+    const count = data.length === 1 ? 1 : Math.max(2,Math.floor((data.length-1)/spacing)+1);
     for (let i=0;i<count;i++) {
-      const j = Math.round(i*(data.length-1)/(count-1));
+      const j = Math.round(i*(data.length-1)/Math.max(1,count-1));
       add(svg,"text",{x:px(j),y:h-4,"text-anchor":"middle"},dates[j]);
     }
     scales = datasets.map(values => values.map((v,i) => [px(i),py(v)]));
+    const traces = add(svg,"g",{class:"traces"});
     if (scales[1]) {
-      const baseline = line(svg,"before",scales[1],palette[1],false,0,2);
+      const baseline = line(traces,"before",scales[1],palette[1],false,0,2);
       baseline.setAttribute("stroke-dasharray","5 5");
+      if (data.length === 1) add(traces,"circle",{cx:scales[1][0][0],cy:scales[1][0][1],r:4,fill:palette[1]});
     }
-    line(svg,"area",scales[0],palette[0],true,py(Math.max(0,min)),2.7);
+    line(traces,"area",scales[0],palette[0],true,py(Math.max(0,min)),2.7);
     const [cx,cy] = scales[0][scales[0].length-1];
-    if (compare) add(svg,"circle",{cx,cy,r:9,fill:palette[0],opacity:.16});
-    add(svg,"circle",{cx,cy,r:4.5,fill:palette[0],stroke:"var(--surface)","stroke-width":2});
+    if (compare) add(traces,"circle",{cx,cy,r:9,fill:palette[0],opacity:.16});
+    add(traces,"circle",{cx,cy,r:4.5,fill:palette[0],stroke:"var(--surface)","stroke-width":2});
     cursor = add(svg,"g",{});
     inspect(index,document.activeElement===plot);
   }
@@ -334,15 +332,6 @@
     };
   });
   measures.forEach(btn => {
-    const trace = btn.querySelector(".trace");
-    if (trace) {
-      const samples = values(data, fields[btn.dataset.measure][0], false);
-      const lo = Math.min(...samples), span = Math.max(...samples) - lo;
-      const points = samples.map((value,i) => [
-        2 + 88 * i / Math.max(1, samples.length - 1), span ? 28 - 24 * (value - lo) / span : 16
-      ]);
-      line(trace, "mini-" + btn.dataset.measure, points, "currentColor", true, 32, 1.8);
-    }
     btn.onclick = () => {
       metric = btn.dataset.measure;
       choose(measures,btn);
@@ -370,6 +359,5 @@
     if (event.key==="Escape") inspect(index,false);
   };
   new ResizeObserver(draw).observe(plot);
-  draw();
 
 })();
