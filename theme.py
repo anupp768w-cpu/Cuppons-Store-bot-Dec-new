@@ -294,8 +294,21 @@ TYPOS = {"linkdin": "linkedin", "linkedn": "linkedin", "likedin": "linkedin", "s
          "chatgtp": "chatgpt", "gemni": "gemini", "canvaa": "canva", "vedio": "video", "youtub ": "youtube "}
 
 
+# Verified Telegram ChatGPT mark (https://t.me/i/emoji/5238166019989608038.json).
+# An emoji pack position and the saved "gpt" alias can both point at another brand.
+CHATGPT_LOGO = "5238166019989608038"
+
+
+def chatgpt_brand(p: dict) -> bool:
+    name = re.sub(r"[\s_-]+", " ", str(p.get("name") or "")).strip()
+    return bool(re.fullmatch(r"chat ?gpt", name, re.I) or
+                re.search(r"\bchat ?gpt business\b", name, re.I))
+
+
 def brand_id(p: dict) -> str | None:
-    """Animated logo for a product: supplier icon field -> product-key match -> /brand keywords."""
+    """Use the verified ChatGPT mark before consulting potentially stale aliases."""
+    if chatgpt_brand(p):
+        return CHATGPT_LOGO
     raw = p.get("raw") or {}
     for k in ("custom_emoji_id", "emoji_id", "icon_emoji_id"):
         v = str(raw.get(k) or "")
@@ -357,6 +370,8 @@ def simpleicons_slug(p: dict) -> str | None:
 
     Returns None when no known brand word appears in the name, so the caller
     falls back to a neutral monogram instead of a wrong brand logo."""
+    if chatgpt_brand(p):
+        return "openai"
     name = str(p.get("name", "")).lower()
     for kw in sorted(SIMPLEICON_SLUGS, key=len, reverse=True):
         if kw in name:

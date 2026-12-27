@@ -206,3 +206,89 @@ class BroadcastTests(AioHTTPTestCase):
         self.assertFalse(self.manager.busy)
         self.assertTrue(self.manager.error)
         self.bot.send_message.assert_not_awaited()
+
+    async def test_chatgpt_correction_requires_private_admin_and_live_unique_own_stock(self):
+        import main
+        m = NS(answer=AsyncMock(), from_user=NS(id=55), chat=NS(type="private"))
+        p = dict(name="Chat GPT business 1 Month Reedem Link", key="own_0123456789abcdef", stock=1)
+        with (patch.object(main.C, "ADMIN_IDS", [56]), patch.object(main, "db", self.db),
+              patch.object(main.stock, "catalog", AsyncMock()) as catalog):
+            await main.cmd_fixchatgpt(m, self.manager)
+            m.from_user.id = 56
+            m.chat.type = "group"
+            await main.cmd_fixchatgpt(m, self.manager)
+            catalog.assert_not_awaited()
+            m.answer.assert_not_awaited()
+            m.chat.type = "private"
+            for rows in ([dict(p, stock=0)], [dict(p, key="api")], [dict(p, name="ChatGPT Business 12M")],
+                         [p, dict(p, key="own_9876543210abcdef")]):
+                catalog.return_value = {item["key"]: item for item in rows}
+                await main.cmd_fixchatgpt(m, self.manager)
+                self.assertNotIn("reply_markup", m.answer.await_args.kwargs)
+            self.db.all_user_ids.assert_not_awaited()
+
+    async def test_chatgpt_correction_preview_and_receipts(self):
+        from decimal import Decimal
+        import main
+        p = dict(name="Chat GPT business 1 Month Reedem Link", key="own_0123456789abcdef",
+                 price=Decimal("3.00"), stock=1, max=1, own=True)
+        logo = "5238166019989608038"
+        m = NS(answer=AsyncMock(), from_user=NS(id=55), chat=NS(type="private", id=55), edit_text=AsyncMock())
+        m.answer.return_value = NS(entities=[NS(custom_emoji_id=logo)])
+        cb = NS(bot=self.bot, from_user=m.from_user, message=m, answer=AsyncMock())
+        with (patch.object(main.C, "ADMIN_IDS", [55]), patch.object(main, "db", self.db),
+              patch.object(main, "_gpt_preview", {}), patch.dict(main.CE, on=True),
+              patch.object(main.stock, "catalog", AsyncMock(return_value={p["key"]: p}))):
+            await main.cmd_fixchatgpt(m, self.manager)
+            self.bot.send_message.assert_not_awaited()
+            cb.data = m.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+            p["price"] += 1
+            await main.cb_send_chatgpt(cb, self.manager)
+            await asyncio.gather(*list(main._bg))
+            self.bot.send_message.assert_not_awaited()
+            m.answer.return_value.entities = []
+            await main.cmd_fixchatgpt(m, self.manager)
+            self.assertFalse(main._gpt_preview)
+            m.answer.return_value.entities = [NS(custom_emoji_id=logo)]
+            await main.cmd_fixchatgpt(m, self.manager)
+            cb.data = m.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+            self.db.all_user_ids.return_value = [11, 13]  # opt-outs and new signups are excluded
+            await asyncio.gather(main.cb_send_chatgpt(cb, self.manager), main.cb_send_chatgpt(cb, self.manager))
+            await asyncio.gather(*list(main._bg))
+            self.db.all_user_ids.assert_awaited_with(alerts_only=True)
+            self.bot.send_message.assert_awaited_once()
+            delivery = self.bot.send_message.await_args.kwargs
+            self.assertEqual(delivery["chat_id"], 11)
+            self.assertEqual(delivery["text"], m.answer.await_args_list[-2].args[0])
+            self.assertIn(logo, delivery["text"])
+            buy = delivery["reply_markup"].inline_keyboard[0][0]
+            self.assertEqual((buy.callback_data, buy.icon_custom_emoji_id), ("p:" + p["key"], logo))
+            self.bot.delete_message.assert_not_awaited()
+            row = await self.newest()
+            self.assertTrue(row["done"])
+            self.assertEqual(row["product_alert"], p["key"])
+            with self.assertRaises(bc.InvalidAction):
+                await self.manager.change(row, "edit", "other")
+            await self.manager.change(row, "delete")
+            self.bot.delete_message.assert_awaited_once_with(chat_id=11, message_id=211)
+
+    def test_chatgpt_store_and_automatic_alert_logo(self):
+        import main
+        logo = "5238166019989608038"
+        other = "1234567890123456789"
+        p = dict(name="Chat GPT business 1 Month Reedem Link", key="own_0123456789abcdef",
+                 price=3, stock=1, max=1, own=True)
+        with (patch.dict(main.CE, on=True), patch.dict(main.BRANDS,
+              {"gpt":other, "chatgpt":other, "crunchyroll":other, p["key"]:other}, clear=True)):
+            for linear in (False, True):
+                self.assertEqual(main.shop_item_btn(p, linear).icon_custom_emoji_id, logo)
+            self.assertEqual(main.brand_btn("CHATGPT", [p]).icon_custom_emoji_id, logo)
+            self.assertEqual(main.T.simpleicons_slug(p), "openai")
+            for sid, extra in (("alert_new", {}), ("alert_stock", {"added":1, "total":1})):
+                text, markup = main._alert_content(sid, p, **extra)
+                self.assertIn(logo, text)
+                self.assertEqual(markup.inline_keyboard[0][0].icon_custom_emoji_id, logo)
+            self.assertEqual(main.brand_id(dict(name="Crunchyroll Mega Fan")), other)
+            self.assertEqual(main.brand_id(dict(name="ChatGPT Business 1M", raw={"emoji_id":other})), logo)
+            main.CE["on"] = False
+            self.assertIsNone(main.shop_item_btn(p, False).icon_custom_emoji_id)
