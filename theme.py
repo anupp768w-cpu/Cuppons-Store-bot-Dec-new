@@ -301,8 +301,7 @@ CHATGPT_LOGO = "5238166019989608038"
 
 def chatgpt_brand(p: dict) -> bool:
     name = re.sub(r"[\s_-]+", " ", str(p.get("name") or "")).strip()
-    return bool(re.fullmatch(r"chat ?gpt", name, re.I) or
-                re.search(r"\bchat ?gpt business\b", name, re.I))
+    return bool(re.search(r"\bchat ?gpt\b", name, re.I))
 
 
 def brand_id(p: dict) -> str | None:

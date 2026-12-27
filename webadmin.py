@@ -28,6 +28,7 @@ from aiohttp import web
 import config as C
 import admin_deposits as D
 import broadcasts
+from product_alerts import ProductAlerts
 import stock
 import source_sale
 import feed
@@ -107,6 +108,7 @@ _IC = {
     "eye": '<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     "lock": '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
     "download": '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+    "down": '<path d="m6 9 6 6 6-6"/>',
     "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>',
     "close": '<path d="m6 6 12 12M6 18 18 6"/>',
@@ -1228,6 +1230,15 @@ _BC_STYLE = """
 .bc-entry form{margin:12px 0 0;border-top:1px solid var(--line);padding-top:14px}
 .bc-entry form label{display:block;color:var(--tx2);margin-bottom:12px}
 .bc-entry .btn{margin-right:8px}
+.pa-entry>summary{display:flex;align-items:center;gap:12px;list-style:none}
+.pa-entry>summary::-webkit-details-marker{display:none}
+.pa-info{display:grid;gap:4px;min-width:0;flex:1}
+.pa-info small{color:var(--mu);font-weight:500;font-size:12px;font-variant-numeric:tabular-nums}
+.pa-entry>summary>svg{width:16px;flex:none}
+.pa-entry[open]>summary>svg{transform:rotate(180deg)}
+.pa-entry>details{border-top:1px solid var(--line)}
+.pa-entry>details summary{padding:12px 0;font-size:14px}
+.pa-entry>details p{color:var(--tx2);font-size:14px}
 .bc-entry .bar{height:6px;margin-top:10px}
 .bc-recovery select{width:100%}
 .bc-preview{padding:14px;background:var(--raise);border-radius:12px;margin:12px 0}
@@ -1278,8 +1289,8 @@ _PREVIEW = ('<div class="bc-preview"><b>Live preview</b><p class="hint">Custom e
 
 
 def compose_tools():
-    options = []
-    seen = set()
+    options = [f'<option value="{theme.CHATGPT_LOGO}" data-glyph="🔹">ChatGPT</option>']
+    seen = {theme.CHATGPT_LOGO}
     for slot in ["gemini", *theme.SLOTS]:
         emoji_id = theme.emoji_id(slot)
         if not emoji_id or not emoji_id.isdecimal() or emoji_id in seen:
@@ -1295,6 +1306,84 @@ def compose_tools():
             '<button type="button" data-tag="blockquote" aria-label="Quote">Quote</button>'
             '<select aria-label="Insert premium emoji"><option value="">Premium emoji</option>'
             + "".join(options) + '</select><small></small></div>')
+
+
+def _product_alert_entry(x, row):
+    manager = x.alerts
+    remaining = row["sent"] - row["deleted"]
+    running = row["id"] in manager.active
+    stamp = datetime.fromtimestamp(row["created"], timezone.utc).strftime("%d %b %Y · %H:%M UTC")
+    status = [f'{row["sent"]:,} delivered']
+    if row["action"] == "edit":
+        status.append(f'{row["changed"]:,} edited')
+    if row["deleted"]:
+        status.append(f'{row["deleted"]:,} deleted')
+    if row["expired"]:
+        status.append(f'{row["expired"]:,} expired')
+    if row["failed"]:
+        status.append(f'{row["failed"]:,} failed')
+    if not row["done"]:
+        status.append(f'{row["checked"]:,} of {row["total"]:,} checked' if running or manager.busy else "Interrupted")
+    if row.get("correction"):
+        status.append("Logo correction")
+    if row.get("parent"):
+        status.append("Resent copy")
+    if row.get("resent"):
+        status.append("Resend requested")
+    name = row["product_name"]
+    url = x.p + "/broadcast/alerts"
+    fields = hidden(x.csrf, bid=row["id"], revision=row["revision"])
+    text = row["text"]
+    out = (f'<details class="panel bc-entry pa-entry"><summary>{product_icon(name, x.p)}'
+           f'<span class="pa-info"><small>{e(row["audience"])} · {stamp}</small>'
+           f'<strong>{e(name)}</strong><small>{" · ".join(status)}</small></span>{ic("down")}</summary>'
+           f'<div class="bubble">{e(broadcasts.plain(text))}</div>')
+    if row.get("mixed"):
+        out += '<p class="hint">Only some copies were edited. Retry to update the remaining copies.</p>'
+    if row.get("error"):
+        out += f'<p class="hint">Last error · {e(row["error"])}</p>'
+    if running or manager.busy:
+        return out + '</details>'
+    if remaining:
+        limit = ('<p class="hint">Photo captions have a limit of 1,024 visible characters.</p>'
+                 if row["has_photo"] else '')
+        out += (f'<details><summary>Edit alert</summary><form method="post" action="{url}">{fields}'
+                f'{compose_tools()}<textarea name="text" aria-label="Alert text" required maxlength="3500">{e(text)}</textarea>'
+                f'{limit}{_PREVIEW}<label><input type="checkbox" name="confirm" value="yes" required>'
+                f'Update the text in up to {remaining:,} chats and keep the product buttons</label>'
+                '<button class="btn" name="action" value="edit">Save changes</button></form></details>')
+    if row["sent"] and not row.get("resent"):
+        out += (f'<details><summary>Resend with updated logo</summary><form method="post" action="{url}">{fields}'
+                '<p>Rebuilds the alert from the current product, logo and template. Manual text edits will not carry over. '
+                'Existing copies stay in place unless you delete them.</p>'
+                f'<label><input type="checkbox" name="confirm" value="yes" required>Send a new copy to up to '
+                f'{row["sent"]:,} original recipients who still have alerts on</label>'
+                '<button class="btn" name="action" value="resend">Resend alert</button></form></details>')
+    if remaining and broadcasts.can_delete(row["latest"]):
+        out += (f'<details><summary>Delete for everyone</summary>'
+                f'<form method="post" action="{url}" data-bc-delete="{remaining}">{fields}'
+                f'<label><input type="checkbox" name="confirm" value="yes" required>Remove up to {remaining:,} saved copies '
+                'less than 48 hours old. This cannot be undone.</label>'
+                '<button class="btn r" name="action" value="delete">Delete alert</button></form></details>')
+    elif remaining:
+        out += '<p class="hint">The 48-hour deletion window has closed.</p>'
+    return out + '</details>'
+
+
+async def r_product_alerts(x, pg):
+    manager = x.alerts
+    rows, more = await manager.history(pg)
+    url = x.p + "/broadcast/alerts"
+    body = head("Product Alert History", "Automatic product alerts sent to private chats. Only saved deliveries appear here.",
+                f'<div class="row"><a class="btn g s" href="{x.p}/broadcast">‹ Broadcast</a>'
+                f'<a class="btn g s" href="{url}?page={pg}">Refresh</a></div>')
+    if manager.busy or manager.active:
+        body += '<p role="status" id="bc-busy">Updating deliveries…</p>'
+    if manager.error:
+        body += f'<div class="flash bad" role="alert">{e(manager.error)}</div>'
+    if not rows:
+        body += '<div class="panel">No recorded alerts yet. Earlier alerts without message IDs cannot be recovered.</div>'
+    return _BC_STYLE + body + "".join(_product_alert_entry(x, r) for r in rows) + pager(url, pg, more) + _BC_SCRIPT
 
 
 def _broadcast_entry(x, row):
@@ -1423,7 +1512,8 @@ async def r_broadcast(x, pg=0):
             f'<label class="mu"><input type="checkbox" name="pin_loud" value="1">Notify members when pinned</label></div>'
             f'<div class="row"><label class="mu" id="bc-confirm"><input type="checkbox" name="confirm">I confirm this goes to the selected segment</label><button class="btn">Send</button></div></form>{js}')
     return (_BC_STYLE + head("Broadcast", "Send a message and manage past deliveries.",
-                            '<a class="btn g" href="#bc-history">View history ↓</a>') +
+                            f'<div class="row"><a class="btn g s" href="{x.p}/broadcast/alerts">Product Alert History</a>'
+                            '<a class="btn g s" href="#bc-history">View history ↓</a></div>') +
             st + form + await _broadcast_history(x, pg) + _BC_SCRIPT)
 
 
@@ -1562,11 +1652,14 @@ def setup(app: web.Application, ctx):
     secure = C.BASE_URL.startswith("https")
     ctx.p = P
     ctx.bg = set()
+    ctx.alerts = ProductAlerts(ctx.db, ctx.bot)
     ctx.broadcasts = getattr(ctx, "broadcasts", None) or broadcasts.Manager(ctx.db, ctx.bot)
 
     def views(request):
         tok = request.cookies.get("adm")
-        return SimpleNamespace(db=ctx.db, bot=ctx.bot, broadcasts=ctx.broadcasts, get_products=ctx.get_products, MARKUPS=ctx.MARKUPS, markup=ctx.markup, set_runtime=ctx.set_runtime,
+        return SimpleNamespace(db=ctx.db, bot=ctx.bot, broadcasts=ctx.broadcasts, alerts=ctx.alerts,
+                               render_alert=getattr(ctx, "render_alert", None), get_products=ctx.get_products,
+                               MARKUPS=ctx.MARKUPS, markup=ctx.markup, set_runtime=ctx.set_runtime,
                                E=ctx.E, p=P, csrf=csrf_for(tok) if tok else "", group_targets=getattr(ctx, "group_targets", lambda: []))
 
     def authed(fn, *, upload=False):
@@ -1785,6 +1878,9 @@ def setup(app: web.Application, ctx):
     async def h_broadcast(request, x, form):
         return render(request, x, "Broadcast", await r_broadcast(x, pgn(request)), "broadcast")
 
+    async def h_product_alerts(request, x, form):
+        return render(request, x, "Product Alert History", await r_product_alerts(x, pgn(request)), "broadcast")
+
     async def h_audit(request, x, form):
         return render(request, x, "Audit log", await r_audit(x, pgn(request)), "audit")
 
@@ -1877,6 +1973,34 @@ def setup(app: web.Application, ctx):
         await x.db.delete_promo(code)
         await x.db.audit("web", "promo_delete", code)
         flash_redirect("/promos", f"Deleted {code}.")
+
+    async def p_product_alert(request, x, form):
+        path = "/broadcast/alerts"
+        action = form.get("action")
+        if action not in ("edit", "delete", "resend") or form.get("confirm") != "yes":
+            flash_redirect(path, "Confirm this action first.", False)
+        manager = x.alerts
+        try:
+            row = await manager.load(form.get("bid", ""), form.get("revision", ""), allow_deleted=action == "resend")
+            text = form.get("text", "").strip()
+            if action == "edit":
+                error = S.check_html(text)
+                if error or not broadcasts.plain(text):
+                    raise broadcasts.InvalidAction(error or "Enter a message.")
+                if row["has_photo"] and len(broadcasts.plain(text)) > 1024:
+                    raise broadcasts.InvalidAction("Photo captions must be 1,024 characters or shorter.")
+            if action == "delete" and not broadcasts.can_delete(row["latest"]):
+                raise broadcasts.InvalidAction("The deletion window has closed.")
+            if action == "resend":
+                if not x.render_alert or row.get("resent"):
+                    raise broadcasts.InvalidAction("Resend is unavailable. Review the latest delivery.")
+                manager.start(ctx.bg, manager.resend, row, x.get_products, x.render_alert)
+            else:
+                manager.start(ctx.bg, manager.change, row, action, text)
+        except broadcasts.InvalidAction as exc:
+            flash_redirect(path, str(exc), False)
+        await x.db.audit("web", "product_alert_" + action + "_start", row["id"])
+        flash_redirect(path, "Request accepted. Check delivery counts below.")
 
     async def p_manage_broadcast(request, x, form):
         action = form.get("action")
@@ -1985,12 +2109,12 @@ def setup(app: web.Application, ctx):
     R.add_post(P + "/source/upload", authed(p_source_upload, upload=True))
     for path, fn in [("", h_dash), ("/", h_dash), ("/users", h_users), ("/users/{uid}", h_user), ("/orders", h_orders), ("/deposits", h_deposits),
                      ("/source", h_source), ("/inventory", h_inventory), ("/pricing", h_pricing), ("/settings", h_settings), ("/screens", h_screens), ("/screens/{sid}", h_screens), ("/promos", h_promos),
-                     ("/broadcast", h_broadcast), ("/audit", h_audit)]:
+                     ("/broadcast", h_broadcast), ("/broadcast/alerts", h_product_alerts), ("/audit", h_audit)]:
         R.add_get(P + path, authed(fn))
     for path, fn in [("/users/{uid}/balance", p_balance), ("/users/{uid}/ban", p_ban), ("/source", p_source), ("/inventory", p_inventory), ("/pricing/rate", p_rate), ("/pricing/markup", p_markup),
                      ("/pricing/product", p_prod), ("/pricing/product/del", p_prod_del), ("/settings", p_settings), ("/screens/{sid}", p_screen),
                      ("/screens/{sid}/reset", p_screen_reset), ("/promos/new", p_promo_new), ("/promos/{code}/toggle", p_promo_toggle),
                      ("/promos/{code}/delete", p_promo_del), ("/broadcast", p_broadcast),
-                     ("/broadcast/manage", p_manage_broadcast), ("/broadcast/recover", p_recover_broadcast)]:
+                     ("/broadcast/alerts", p_product_alert), ("/broadcast/manage", p_manage_broadcast), ("/broadcast/recover", p_recover_broadcast)]:
         R.add_post(P + path, authed(fn))
     log.info("Web admin panel enabled at %s", P)
