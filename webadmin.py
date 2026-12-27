@@ -477,9 +477,11 @@ async def r_dashboard(x, days=0, rank="sales"):
     links = "".join(f'<a href="#{key}" aria-controls="{key}">{label}</a>' for key, label, _ in views)
     panels = "".join(f'<div class="report-view" id="{key}">{body}</div>' for key, _, body in views)
     return (head("Dashboard", subtitle, tools)
+            + '<section class="dashboard-card performance" aria-label="Store performance">'
             + f'<div class="metrics" role="group" aria-label="Growth metric">{metrics}</div>'
             + trend_chart(period, previous) + attention(x, int(st["review"]), alerts)
-            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>')
+            + '</section><section class="dashboard-card reports">'
+            + f'<nav aria-label="Store reports">{links}</nav>{panels}</section>')
 
 
 def user_overview(total, counts):

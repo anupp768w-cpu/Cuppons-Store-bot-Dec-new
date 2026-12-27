@@ -594,7 +594,20 @@ tbody tr td{transition:background-color .14s}
 .price-form{justify-content:flex-end}
 .price-source{overflow-wrap:anywhere}
 
-.reports nav{display:flex;gap:24px;padding:0;margin:12px 0 16px;border-bottom:1px solid var(--line)}
+/* Group related controls without boxing individual values or rows. */
+.stage:has(.dashboard-card){background:var(--canvas)}
+.dashboard-card{
+ --inset:clamp(16px,2vw,28px);
+ background:var(--surface);border:1px solid var(--line);border-radius:18px;
+ box-shadow:0 2px 5px #10271f06,0 8px 28px #10271f03;padding:0 var(--inset) 12px
+}
+.performance{
+ padding-top:var(--inset);
+ background:linear-gradient(120deg,color-mix(in srgb,var(--ac-soft) 52%,var(--surface)),var(--surface) 48%)
+}
+.performance .attention{border-top:1px solid var(--line);padding-top:12px;margin:12px 0 2px}
+.dashboard-card+.dashboard-card{margin-top:18px}
+.reports nav{display:flex;gap:24px;padding:0;margin:0 0 16px;border-bottom:1px solid var(--line)}
 .reports nav a{padding:16px 1px 14px;font-size:13.5px;text-decoration:none;font-weight:620;color:var(--mu);border-bottom:2px solid transparent}
 .reports [aria-current=location]{color:var(--ac);border-color:var(--ac)}
 .report-view{scroll-margin-top:135px}
@@ -617,6 +630,12 @@ tbody tr td{transition:background-color .14s}
  .top .ib,.actions summary.btn{min-width:40px;min-height:40px}
 }
 @media(max-width:700px){
+ .main:has(.dashboard-card){padding-inline:10px}
+ .main:has(.dashboard-card) .ph{padding-inline:4px;margin-bottom:14px}
+ .dashboard-card{--inset:14px;border-radius:15px}
+ .dashboard-card+.dashboard-card{margin-top:12px}
+ .performance .metrics{margin-bottom:12px}
+ .performance .attention{padding-top:10px;margin-top:8px}
  .reports nav{justify-content:space-between;padding:0;gap:5px}
  .reports nav a{font-size:12.5px}
  .report-view .dep-caption{padding:15px}
@@ -659,6 +678,8 @@ tbody tr td{transition:background-color .14s}
  .growth-key small{font-size:10.5px}
 }
 @media(max-width:360px){
+ .dashboard-card{--inset:11px}
+ .performance .plot-mode{gap:9px}
  .growth-key{column-gap:7px;font-size:11px}
  .growth-key label:before{display:none}
 }
