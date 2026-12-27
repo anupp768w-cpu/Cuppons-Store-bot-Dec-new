@@ -38,6 +38,7 @@ from aiogram.types import InlineKeyboardButton, ChatMemberUpdated
 import stock_admin
 import bonus
 import broadcasts
+from product_alerts import ProductAlerts
 import feed
 import group_cleanup
 import membership
@@ -4688,34 +4689,20 @@ def _alert_content(sid: str, p: dict, **extra):
     return text, mk
 
 
+def _render_resend(sid, product, **extra):
+    # The old discount only applies at the original sale price.
+    if sid == "alert_price" and extra.get("new") != rs(unit_price(product)):
+        raise broadcasts.InvalidAction("The sale price has changed. This price drop is no longer current.")
+    return _alert_content(sid, product, **extra)
+
+
 async def _broadcast_alert(bot: Bot, sid: str, p: dict, **extra) -> int:
     text, mk = _alert_content(sid, p, **extra)
-    src = T.logo_src(p)
-    sent = 0
-    fx = {"alert_restock": FX_FIRE, "alert_stock": FX_FIRE, "alert_price": FX_LIKE, "alert_new": FX_PARTY}.get(sid)  # animated effect per alert type
-    for uid in await db.all_user_ids(alerts_only=True):  # users who pressed "Stop Alerts" are skipped
-        try:
-            if src:
-                try:
-                    m = await bot.send_photo(uid, src, caption=text, reply_markup=mk)
-                    if not isinstance(src, str) and getattr(m, "photo", None):
-                        src = m.photo[-1].file_id  # upload once, then reuse the file_id
-                    sent += 1
-                    await asyncio.sleep(0.05)
-                    continue
-                except TelegramForbiddenError:
-                    continue
-                except Exception as e:
-                    log.warning("alert photo failed (%r) -> text only", e)
-                    src = None
-            await send_fx(bot, uid, text, fx or FX_PARTY, reply_markup=mk)
-            sent += 1
-        except TelegramForbiddenError:
-            pass  # user blocked the bot
-        except Exception:
-            log.exception("alert send failed uid=%s", uid)
-        await asyncio.sleep(0.05)  # ~20 msg/s, under Telegram's broadcast limit
-    return sent
+    ids = await db.all_user_ids(alerts_only=True)
+    if not ids:
+        return 0
+    row = await ProductAlerts(db, bot).publish(sid, p, extra, text, mk, ids)
+    return row["sent"]
 
 
 # The original automatic alert did not record Telegram message IDs. Only offer
@@ -4785,12 +4772,10 @@ async def _deliver_gpt_alert(message: Message, manager: broadcasts.Manager, pend
             return await message.edit_text("The listing or alert changed. Review again with /fixchatgpt.")
         ids = [u for u in await db.all_user_ids(alerts_only=True) if u in audience]
         await message.edit_text(f"Sending the corrected alert to {len(ids):,} subscribers…")
-        row = manager.new(text, "ChatGPT · product alert", "send", len(ids))
-        row["product_alert"] = key
-        await manager.collect(row, ids, markup=markup)
+        row = await ProductAlerts(db, manager.bot).publish("alert_new", p, {}, text, markup, ids, correction=True)
     except Exception:
         log.exception("Corrected product alert stopped")
-        return await message.edit_text("Delivery interrupted. Check Web Admin → Broadcast history before retrying.")
+        return await message.edit_text("Delivery interrupted. Check Web Admin → Product Alert History before retrying.")
     await message.edit_text(f"Corrected alert · {row['sent']:,} sent · {row['failed']:,} failed.\n"
                             "The earlier alert was not deleted.")
 
@@ -6609,7 +6594,7 @@ def main():
         RA.setup(app, db=db, supplier=api, get_products=get_products, markup=markup, qty_limit=qty_limit, item_text=_item_text,
                  notify_admins=notify_admins, is_admin=is_admin, bot=bot, feed_purchase=feed.purchase)
     if C.ADMIN_WEB_PASSWORD:
-        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, broadcasts=dp["broadcast_manager"],
+        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, broadcasts=dp["broadcast_manager"], render_alert=_render_resend,
                                             get_products=get_products, MARKUPS=MARKUPS, markup=markup, set_runtime=set_runtime, E=E, group_targets=admin_group_targets, announce_source=announce_source))
     else:
         log.info("Web admin disabled (set ADMIN_WEB_PASSWORD to enable)")

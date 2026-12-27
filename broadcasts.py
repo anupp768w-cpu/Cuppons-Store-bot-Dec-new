@@ -67,14 +67,14 @@ class Manager:
             "select": "value", "offset": page * PAGE, "limit": PAGE + 1})
         return [json.loads(r["value"]) for r in rows[:PAGE]], len(rows) > PAGE
 
-    async def load(self, bid, revision):
+    async def load(self, bid, revision, *, allow_deleted=False):
         if not re.fullmatch(r"[0-9]{19}-[0-9a-f]{12}", bid):
             raise InvalidAction("Select a broadcast from history.")
         value = await self.db.get_setting(self.prefix + bid)
         row = json.loads(value) if value else None
         if not row or row["id"] != bid or str(row["revision"]) != revision:
             raise InvalidAction("The broadcast has changed. Reload history and review it again.")
-        if row["sent"] <= row["deleted"]:
+        if not row["sent"] or (not allow_deleted and row["sent"] <= row["deleted"]):
             raise InvalidAction("No recorded messages remain.")
         return row
 
@@ -211,6 +211,9 @@ class Manager:
         if result is not True:
             raise InvalidAction("Telegram did not confirm deletion.")
 
+    async def edit_copy(self, row, ref, text):
+        await telegram(self.bot.edit_message_text, chat_id=ref[0], message_id=ref[1], text=text)
+
     async def change(self, row, action, text=None):
         row = await self.load(row["id"], str(row["revision"]))
         if action not in ("edit", "delete") or (action == "edit" and (row["recovered"] or row.get("product_alert") or not text)):
@@ -228,7 +231,11 @@ class Manager:
         for page in range(row["pages"]):
             refs = json.loads(await self.db.get_setting(self.receipts_key(row, page)))
             remaining = []
-            for chat, mid, sent in refs:
+            for ref in refs:
+                chat, mid, sent = ref[:3]
+                if not mid:  # Deleted product copy. Retain only the recipient for an explicit resend.
+                    remaining.append(ref)
+                    continue
                 row["checked"] += 1
                 keep = True
                 if action == "delete" and not can_delete(sent):
@@ -240,7 +247,7 @@ class Manager:
                             keep = False
                             row["deleted"] += 1
                         else:
-                            await telegram(self.bot.edit_message_text, chat_id=chat, message_id=mid, text=text)
+                            await self.edit_copy(row, ref, text)
                         row["changed"] += 1
                     except Exception as exc:
                         if action == "edit" and isinstance(exc, TelegramBadRequest) and "not modified" in str(exc).lower():
@@ -249,7 +256,9 @@ class Manager:
                             row["failed"] += 1
                             row["error"] = type(exc).__name__
                 if keep:
-                    remaining.append([chat, mid, sent])
+                    remaining.append(ref)
+                elif row.get("alert_kind"):
+                    remaining.append([chat, 0, 0])
             await self.save(row, page, remaining)
             if refs and page + 1 < row["pages"]:
                 await asyncio.sleep(1)
