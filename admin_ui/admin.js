@@ -15,18 +15,26 @@
   const drawer = $("#sidebar");
   const menu = $("#menu");
   const actions = $(".actions");
+  const more = $("#all-pages");
+  let opener = menu;
   function setDrawer(open) {
+    if (open) {
+      opener = document.activeElement === more ? more : menu;
+      actions.open = false;
+    }
+    more.setAttribute("aria-expanded", String(open));
     document.body.classList.toggle("nav-open", open);
     menu.setAttribute("aria-expanded", String(open));
     $(".stage").inert = open;
     $(".dock").inert = open;
-    if (open) drawer.querySelector("a.on, a.brand").focus();
-    else menu.focus();
+    if (open) (drawer.querySelector("a.on") || drawer.querySelector("a.brand")).focus();
+    else opener.focus();
   }
-  menu.onclick = () => setDrawer(true);
+  more.onclick = menu.onclick = () => setDrawer(true);
+  $("#close-menu").onclick = () => setDrawer(false);
   document.addEventListener("click", event => {
     if (!actions.contains(event.target)) actions.open = false;
-    if (document.body.classList.contains("nav-open") && !event.target.closest(".side,#menu")) setDrawer(false);
+    if (document.body.classList.contains("nav-open") && !event.target.closest(".side,#menu,#all-pages")) setDrawer(false);
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") {
@@ -137,6 +145,29 @@
     };
   });
 
+  const reports = $(".reports");
+  if (reports) {
+    const links = [...reports.querySelectorAll("nav a")];
+    function selectReport() {
+      const active = links.find(a => a.hash === location.hash) || links[0];
+      for (const a of links) {
+        document.getElementById(a.hash.slice(1)).hidden = a !== active;
+        if (a === active) a.setAttribute("aria-current","location");
+        else a.removeAttribute("aria-current");
+      }
+    }
+    links.forEach(a => {
+      a.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        history.replaceState(null,"",a.hash);
+        selectReport();
+      };
+    });
+    window.addEventListener("hashchange",selectReport);
+    selectReport();
+  }
+
   const plot = $(".plot");
   if (!plot) return;
   const ns = "http://www.w3.org/2000/svg";
@@ -161,41 +192,72 @@
       add(gradient,"stop",{offset:"100%","stop-color":color,"stop-opacity":.005});
       add(svg,"path",{d:path+' L'+points[points.length-1][0]+','+base+' L'+points[0][0]+','+base+' Z',fill:'url(#'+id+')'});
     }
-    add(svg,"path",{d:path,stroke:color,fill:"none","stroke-width":stroke,"stroke-linecap":"round"});
+    return add(svg,"path",{d:path,stroke:color,fill:"none","stroke-width":stroke,"stroke-linecap":"round"});
   }
 
   const data = JSON.parse(plot.dataset.points);
+  const previous = JSON.parse(plot.dataset.previous || "[]");
+  const compare = $("#compare");
   const svg = plot.querySelector("svg"), tip = $(".plot-tip");
-  const modes = {
-    sales: {names:["Revenue","Profit"], start:1},
-    activity: {names:["Orders","New users"], start:3},
-    new: {names:["New users"], start:1},
-    total: {names:["Total users"], start:2}
+  const fields = {
+    revenue: [1,"Revenue"], profit: [2,"Profit"], orders: [3,"Orders"], users: [4,"New users"],
+    new: [1,"New users"], total: [2,"Total users"]
   };
+  const modes = document.querySelectorAll(".plot-mode button");
+  const measures = document.querySelectorAll("[data-measure]");
   let mode = $(".plot-mode [aria-pressed=true]").dataset.mode;
-  const colors = ["var(--violet)", "var(--teal)"].slice(0,modes[mode].names.length);
-  const dates = data.map(row => new Date(row[0]+"T00:00:00Z").toLocaleDateString("en-GB",
-    {day:"numeric", month:"short", timeZone:"UTC"}));
-  let index = data.length-1, left, right, topY, bottom, scales, cursor, names;
+  let metric = compare ? "revenue" : mode;
+  // Keep chart choices when the reporting period changes. Store no sales data.
+  function saveView() {
+    if (!compare) return;
+    try {
+      sessionStorage.setItem("admin-growth", JSON.stringify([metric,mode,compare.checked]));
+    } catch {}
+  }
+  if (compare) {
+    try {
+      const [field, style, paired] = JSON.parse(sessionStorage.getItem("admin-growth") || "[]");
+      if ([...measures].some(b => b.dataset.measure === field)) metric = field;
+      if ([...modes].some(b => b.dataset.mode === style)) mode = style;
+      if (typeof paired === "boolean") compare.checked = paired;
+    } catch {}
+    measures.forEach(b => b.setAttribute("aria-pressed",String(b.dataset.measure === metric)));
+    modes.forEach(b => b.setAttribute("aria-pressed",String(b.dataset.mode === mode)));
+  }
+  const palette = ["var(--violet)", "var(--prior)"];
+  function dayLabel(row) {
+    return new Date(row[0]+"T00:00:00Z").toLocaleDateString("en-GB",
+      {day:"numeric", month:"short", timeZone:"UTC"});
+  }
+  function values(rows, field, cumulative) {
+    let sum = 0;
+    return rows.map(row => cumulative ? (sum += row[field]) : row[field]);
+  }
+  const dates = data.map(dayLabel);
+  let index = data.length-1, left, right, topY, bottom, scales, cursor, datasets;
+  const money = () => metric === "revenue" || metric === "profit";
   function format(value, compact=false) {
+    if (Math.abs(value) < .005) value = 0;
     const number = Math.abs(value).toLocaleString("en-IN", {
       notation: compact && Math.abs(value)>=1000 ? "compact" : "standard", maximumFractionDigits:2
     });
-    return (value<0 ? "−" : "")+(mode==="sales" ? "₹" : "")+number;
+    return (value<0 ? "−" : "")+(money() ? "₹" : "")+number;
   }
   function inspect(i, visible=true) {
+    if (!scales) return;
     index = Math.max(0, Math.min(data.length-1,i));
     const x = scales[0][index][0];
-    const values = names.map((name,k) => name+"   "+format(data[index][modes[mode].start+k]));
-    const label = [dates[index], ...values].join("\n");
+    const lines = datasets.map((set,k) =>
+      dayLabel((k ? previous : data)[index])+"   "+format(set[index]));
+    const label = [fields[metric][1]+(mode === "running" ? " · cumulative" : ""), ...lines].join("\n");
     plot.setAttribute("aria-valuenow",index+1);
     plot.setAttribute("aria-valuetext",label);
     tip.hidden = !visible;
     cursor.replaceChildren();
     if (!visible) return;
     add(cursor,"line",{x1:x,x2:x,y1:topY,y2:bottom,stroke:"var(--mu)","stroke-dasharray":"4 4"});
-    colors.forEach((color,k) => add(cursor,"circle",{cx:x,cy:scales[k][index][1],r:4.5,
-      fill:color,stroke:"var(--surface)","stroke-width":2}));
+    datasets.forEach((_,k) => add(cursor,"circle",{cx:x,cy:scales[k][index][1],r:4.5,
+      fill:palette[k],stroke:"var(--surface)","stroke-width":2}));
     tip.textContent = label;
     tip.style.left = Math.max(0, x+tip.offsetWidth+16>plot.clientWidth ? x-tip.offsetWidth-12 : x+12)+"px";
   }
@@ -203,10 +265,11 @@
     const w = plot.clientWidth, h = plot.clientHeight;
     if (w < 120) return;
     svg.replaceChildren();
-    names = modes[mode].names;
-    const sales = mode === "sales";
-    document.querySelectorAll(".series-key span").forEach((el,i) => el.textContent = names[i]);
-    const datasets = colors.map((_,i) => data.map(row => row[modes[mode].start+i]));
+    const sales = money();
+    const [field, name] = fields[metric];
+    if (compare) $("#growth-heading").textContent = name;
+    datasets = [values(data, field, mode === "running")];
+    if (compare && compare.checked) datasets.push(values(previous, field, mode === "running"));
     const high = Math.max(0,...datasets.flat());
     const low = mode === "total" ? Math.max(0,Math.min(...datasets[0])-1) : Math.min(0,...datasets.flat());
     const rough = (high-low || 4) / 4;
@@ -218,7 +281,7 @@
     const max = Math.ceil(high/step)*step || (low<0 ? 0 : 4*step);
     left = Math.max(format(min,mode!=="total").length,format(max,mode!=="total").length)*7+13;
     right = w-21; topY = 10; bottom = h-29;
-    const px = i => left+(right-left)*i/(data.length-1);
+    const px = i => left+(right-left)*i/Math.max(1,data.length-1);
     const py = v => topY+(bottom-topY)*(max-v)/(max-min);
     for (let v=min; v<=max+step/2; v+=step) {
       const y = py(v);
@@ -232,18 +295,37 @@
       add(svg,"text",{x:px(j),y:h-4,"text-anchor":"middle"},dates[j]);
     }
     scales = datasets.map(values => values.map((v,i) => [px(i),py(v)]));
-    scales.forEach((points,i) => line(svg,"area"+i,points,colors[i],i===0,py(Math.max(0,min)),2.7));
+    if (scales[1]) {
+      const baseline = line(svg,"before",scales[1],palette[1],false,0,2);
+      baseline.setAttribute("stroke-dasharray","5 5");
+    }
+    line(svg,"area",scales[0],palette[0],true,py(Math.max(0,min)),2.7);
+    const [cx,cy] = scales[0][scales[0].length-1];
+    add(svg,"circle",{cx,cy,r:4.5,fill:palette[0],stroke:"var(--surface)","stroke-width":2});
     cursor = add(svg,"g",{});
     inspect(index,document.activeElement===plot);
   }
-  document.querySelectorAll(".plot-mode button").forEach(btn => {
+  function choose(buttons, btn) {
+    buttons.forEach(b => b.setAttribute("aria-pressed",String(b===btn)));
+    saveView();
+    draw();
+  }
+  modes.forEach(btn => {
     btn.onclick = () => {
       mode = btn.dataset.mode;
-      document.querySelectorAll(".plot-mode button").forEach(b => b.setAttribute("aria-pressed",String(b===btn)));
-      draw();
+      if (!compare) metric = mode;
+      choose(modes,btn);
     };
   });
+  measures.forEach(btn => {
+    btn.onclick = () => {
+      metric = btn.dataset.measure;
+      choose(measures,btn);
+    };
+  });
+  if (compare) compare.onchange = () => { saveView(); draw(); };
   function move(event) {
+    if (!scales || right <= left) return;
     const pos = event.clientX-plot.getBoundingClientRect().left;
     inspect(Math.round((pos-left)/(right-left)*(data.length-1)));
   }
@@ -258,12 +340,5 @@
   };
   new ResizeObserver(draw).observe(plot);
   draw();
-  document.querySelectorAll(".spark").forEach((spark,i) => {
-    const values = JSON.parse(spark.dataset.spark);
-    const min = Math.min(...values), range = Math.max(...values)-min;
-    spark.setAttribute("viewBox","0 0 100 40");
-    spark.setAttribute("preserveAspectRatio","none");
-    line(spark,"spark"+i,values.map((v,k) => [1+98*k/(values.length-1),range ? 36-32*(v-min)/range : 25]),
-         "currentColor",true,40,2);
-  });
+
 })();

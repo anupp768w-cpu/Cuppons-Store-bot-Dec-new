@@ -137,11 +137,15 @@ def ic(name: str, cls: str = "") -> str:
     return f'<svg class="i {cls}" viewBox="0 0 24 24" aria-hidden="true">{_IC[name]}</svg>'
 
 
-NAV = [("", "Dashboard", "dash"), ("orders", "Orders", "orders"), ("users", "Users", "users"), ("deposits", "Deposits", "deposits"),
-       ("|", "Store", ""), ("inventory", "My products", "box"), ("pricing", "Pricing", "pricing"),
-       ("promos", "Promo codes", "promos"), ("source", "Source code", "code"),
-       ("|", "Management", ""), ("broadcast", "Broadcast", "broadcast"), ("screens", "Bot screens", "screens"),
-       ("audit", "Audit log", "audit"), ("settings", "Settings", "settings")]
+NAV = [
+    ("", "Dashboard", "dash"), ("orders", "Orders", "orders"),
+    ("users", "Users", "users"), ("deposits", "Deposits", "deposits"),
+    ("|", "Catalog", ""), ("inventory", "My products", "box"),
+    ("pricing", "Pricing", "pricing"), ("source", "Source code", "code"),
+    ("|", "Engagement", ""), ("promos", "Promo codes", "promos"),
+    ("broadcast", "Broadcast", "broadcast"), ("screens", "Bot screens", "screens"),
+    ("|", "System", ""), ("audit", "Audit log", "audit"), ("settings", "Settings", "settings"),
+]
 
 
 def initials(name) -> str:
@@ -156,12 +160,13 @@ def avatar_bg(seed) -> str:
 
 
 def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "", bad: bool = False, prefix: str = "") -> str:
-    nav = '<div class="sec">Overview</div>'
+    nav = '<div class="sec">Workspace</div>'
     for key, label, icon in NAV:
         if key == "|":
             nav += f'<div class="sec">{e(label)}</div>'
         else:
-            nav += f'<a class="{"on" if key == active else ""}" href="{prefix}/{key}">{ic(icon)}<span>{e(label)}</span></a>'
+            current = ' aria-current="page"' if key == active else ""
+            nav += f'<a{current} class="{"on" if key == active else ""}" href="{prefix}/{key}">{ic(icon)}<span>{e(label)}</span></a>'
     fl = f'<div class="flash {"bad" if bad else "ok"}" role="status">{e(flash)}</div>' if flash else ""
     bn = e(C.BOT_NAME)
     dock = "".join(f'<a href="{prefix}/{k}" class="{"active" if k == active else ""}">{ic(icon)}{label}</a>'
@@ -172,21 +177,24 @@ def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "
 <meta name="robots" content="noindex,nofollow"><title>{e(title)} · {bn}</title>{THEME_JS}{ui_files(prefix)}</head><body>
 <div class="app"><aside class="side" id="sidebar">
 <a class="brand" href="{prefix}/"><img src="{prefix}/ui/mark.svg" width="38" height="38" alt=""><div><b>{bn}</b><small>Admin panel</small></div></a>
-<nav class="nav">{nav}</nav>
+<button type="button" class="ib" id="close-menu" aria-label="Close menu">{ic("close")}</button>
+<nav class="nav" aria-label="Admin navigation">{nav}</nav>
 <div class="side-foot"><div class="avatar">A</div><div class="who">Administrator<small>Store admin</small></div>
 <form method="post" action="{prefix}/logout">{hidden(csrf)}<button class="ib" title="Log out" aria-label="Log out">{ic("logout")}</button></form></div></aside>
 <div class="stage"><header class="top">
 <button class="ib" id="menu" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">{ic("menu")}</button>
-<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Search users, orders, products…</span><kbd>Ctrl K</kbd></button>
+<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Search the store…</span><kbd>Ctrl K</kbd></button>
 <div class="top-space"></div>{status}
 <button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon","night")}{ic("sun","day")}</button>
-<details class="actions"><summary class="btn g" aria-label="Quick actions">{ic("plus")}<span>Quick actions</span></summary>
+<details class="actions"><summary class="btn" aria-label="Quick actions">{ic("plus")}<span>Quick actions</span></summary>
 <div><a href="{prefix}/inventory?key=new">{ic("box")}Add product</a>
 <a href="{prefix}/promos">{ic("promos")}Create promo code</a>
 <a href="{prefix}/broadcast">{ic("broadcast")}New broadcast</a>
-<a href="{prefix}/orders?status=review">{ic("alert")}Review orders</a></div></details></header>
+<a href="{prefix}/orders?status=review">{ic("alert")}Review orders</a>
+<a href="{prefix}/inventory?stock=low">{ic("box")}Restock products</a></div></details></header>
 <main class="main">{fl}{body}</main></div></div>
-<nav class="dock" aria-label="Shortcuts">{dock}</nav>
+<nav class="dock" aria-label="Shortcuts">{dock}
+<button type="button" id="all-pages" aria-controls="sidebar" aria-expanded="false">{ic("menu")}More</button></nav>
 <dialog id="finder"><form method="dialog"><button class="ib" aria-label="Close">{ic("close")}</button></form>
 <h2>Quick search</h2><form method="get" action="{prefix}/users">
 <input type="search" name="q" placeholder="Name, ID, product, reference or UTR" aria-label="Search term" maxlength="100" required>
@@ -256,11 +264,12 @@ def metric(label, key, icon, period, previous):
         change = fmt(abs(delta))
     direction = "up" if delta > 0 else "down" if delta < 0 else "flat"
     arrow = ic("rise") if delta else ""
-    points = e(json.dumps([float(r[key]) for r in period]))
-    return (f'<article class="metric {key}"><div class="metric-label"><i>{ic(icon)}</i>{label}</div>'
-            f'<strong>{fmt(value)}</strong><div class="comparison"><span class="delta {direction}" '
-            f'title="Previous period · {fmt(prior)}" aria-label="{direction} {change}">{arrow}{change}</span><small>vs {fmt(prior)}</small></div>'
-            f'<svg class="spark" aria-hidden="true" data-spark="{points}"></svg></article>')
+    pressed = "true" if key == "revenue" else "false"
+    return (f'<button type="button" class="measure" data-measure="{key}" aria-pressed="{pressed}" '
+            f'aria-controls="growth-chart"><span class="measure-name">{ic(icon)}{e(label)}</span>'
+            f'<strong>{fmt(value)}</strong><span class="comparison"><span class="delta {direction}" '
+            f'aria-label="{direction} {change}">{arrow}{change}</span>'
+            f'<small>vs {fmt(prior)}</small></span></button>')
 
 
 def report_csv(series):
@@ -276,17 +285,31 @@ def report_csv(series):
     return output.getvalue().encode("utf-8-sig")
 
 
-def trend_chart(series):
-    points = [[d["day"], float(d["revenue"] * RATE["inr"]), float(d["profit"] * RATE["inr"]),
-               d["orders"], d["users"]] for d in series]
-    return f"""<section class="panel chart-box">
-    <div class="section-title"><h2>Performance</h2>
-    <div class="plot-mode"><button aria-pressed="true" data-mode="sales">Sales</button>
-    <button aria-pressed="false" data-mode="activity">Activity</button></div></div>
-    <div class="series-key"><span>Revenue</span><span>Profit</span></div>
-    <div class="plot" data-points="{e(json.dumps(points))}" role="slider" tabindex="0"
-      aria-label="Daily results, UTC. Use the arrow keys to explore." aria-valuemin="1" aria-valuemax="{len(series)}">
-    <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div></div></section>"""
+def trend_chart(series, previous):
+    def point(day):
+        return [day["day"], float(day["revenue"] * RATE["inr"]), float(day["profit"] * RATE["inr"]),
+                day["orders"], day["users"]]
+
+    points = [point(day) for day in series]
+    comparison = [point(day) for day in previous]
+    return f"""<div class="growth-body" id="growth-chart">
+    <div class="growth-controls">
+      <h2 id="growth-heading" aria-live="polite">Revenue</h2>
+      <div class="plot-mode" role="group" aria-label="Chart totals">
+        <button type="button" aria-pressed="true" data-mode="daily">Daily</button>
+        <button type="button" aria-pressed="false" data-mode="running">Cumulative</button>
+      </div>
+    </div>
+    <div class="growth-key"><span>Selected period</span>
+      <label><input type="checkbox" id="compare" checked>Previous period</label>
+    </div>
+    <div class="plot" data-points="{e(json.dumps(points))}" data-previous="{e(json.dumps(comparison))}"
+      role="slider" tabindex="0" aria-labelledby="growth-heading" aria-valuemin="1" aria-valuemax="{len(series)}"
+      aria-valuenow="{len(series)}" aria-describedby="growth-hint">
+      <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div>
+    </div>
+    <div id="growth-hint">Tap a date or use the arrow keys for details. Today is still in progress (UTC).</div>
+    </div>"""
 
 
 def product_icon(name, prefix):
@@ -307,7 +330,7 @@ def ranking(x, products, rank, days):
         rows += (f'<li>{product_icon(p["name"], x.p)}<div><b title="{name}">{name}</b>'
                  f'<small>{p["qty"]:,} sold</small></div><strong>{inr_only(p["revenue"])}</strong></li>')
     return (f'<section class="panel ranking" id="ranking"><div class="section-title"><h2>Top products</h2>'
-            f'<form method="get"><input type="hidden" name="days" value="{days}">'
+            f'<form method="get" action="#products"><input type="hidden" name="days" value="{days}">'
             f'<select name="rank" aria-label="Rank products by" onchange="this.form.submit()">{options}</select></form></div>'
             + (f'<ol>{rows}</ol>' if rows else '<p class="empty">No product sales in this period.</p>') + '</section>')
 
@@ -345,8 +368,7 @@ def attention(x, review, alerts):
     rows = "".join(f'<a href="{x.p}/{url}">{ic(icon)}{label}'
                    f'<b class="{"flagged" if count else ""}">{count if count is not None else "Unavailable"}</b>'
                    f'{ic("right")}</a>' for label, url, icon, count in links)
-    return (f'<section class="panel attention"><h2>Needs attention</h2>{rows}'
-            f'<a href="{x.p}/inventory" class="inventory-link">Manage inventory {ic("arrow")}</a></section>')
+    return (f'<section class="panel attention"><h2>Needs attention</h2>{rows}</section>')
 
 
 def lifetime(st):
@@ -394,20 +416,29 @@ async def r_dashboard(x, days=14, rank="sales"):
     else:
         key = "qty" if rank == "units" else "revenue"
         top = sorted(products, key=lambda p: p[key], reverse=True)[:5]
-    cards = "".join(metric(label, key, icon, period, previous) for label, key, icon in (
+    measures = "".join(metric(label, key, icon, period, previous) for label, key, icon in (
         ("Revenue", "revenue", "rupee"), ("Profit", "profit", "trend"),
         ("Orders", "orders", "orders"), ("New users", "users", "users")))
     tools = (f'<div class="dash-tools"><form method="get"><input type="hidden" name="rank" value="{rank}">'
              f'{day_picker(days)}</form>'
-             f'<a class="btn" href="?days={days}&amp;export=csv">{ic("download")} Export CSV</a></div>')
+             f'<a class="btn g" href="?days={days}&amp;export=csv">{ic("download")} Export CSV</a></div>')
     start, end = (datetime.fromisoformat(d["day"]) for d in (period[0], period[-1]))
     subtitle = f'{start:%d %b} – {end:%d %b %Y} UTC · vs previous {days} days'
     latest = (f'<div class="dep-caption"><h2>Latest wallet credits</h2><a href="{x.p}/deposits">View deposits {ic("arrow")}</a></div>'
               + deposit_table(x, recent))
-    return (head("Dashboard", subtitle, tools) + f'<div class="metrics">{cards}</div>'
-            + f'<div class="overview">{trend_chart(period)}{ranking(x, top, rank, days)}'
-            + order_feed(x, orders) + attention(x, int(st["review"]), alerts) + '</div>'
-            + lifetime(st) + latest)
+    views = [
+        ("recent", "Orders", order_feed(x, orders)),
+        ("products", "Products", ranking(x, top, rank, days)),
+        ("credits", "Deposits", latest),
+        ("totals", "All time", lifetime(st)),
+    ]
+    links = "".join(f'<a href="#{key}" aria-controls="{key}">{label}</a>' for key, label, _ in views)
+    panels = "".join(f'<div class="report-view" id="{key}">{body}</div>' for key, _, body in views)
+    return (head("Dashboard", subtitle, tools)
+            + f'<section class="growth"><div class="measures" role="group" aria-label="Growth metric">{measures}</div>'
+            + trend_chart(period, previous) + '</section>'
+            + attention(x, int(st["review"]), alerts)
+            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>')
 
 
 def user_overview(total, counts):
@@ -1020,13 +1051,14 @@ async def r_pricing(x):
         else:
             note = '<span class="pill info">API stock</span>'
             link = f'{x.p}/inventory?key=new&amp;' + e(urlencode({"supplier": k}))
-        if sell < api["price"]:
-            note += ' <span class="pill bad">API price below cost</span>'
+        warning = '<small class="loss">API price below cost</small>' if sell < api["price"] else ""
         reset = ('<button class="btn g" formaction="'+x.p+'/pricing/product/del" formnovalidate>Reset</button>'
                  if fixed is not None or pct is not None else "")
         cards.append(
-            f'<article class="panel price-item"><div class="dep-switch">'
-            f'{person(api["name"], e(k), k)}<a href="{link}" class="btn g s">Add my stock</a></div>'
+            f'<article class="price-item"><details><summary>'
+            f'{person(api["name"], e(k), k)}<span class="price-brief">{credit_usdt(sell)}'
+            f'<small>{e(mode)} · {api["stock"]:,} in stock</small>{warning}</span>{ic("right")}</summary>'
+            f'<div class="price-edit"><a href="{link}" class="btn g s">Add my stock</a>'
             f'<div class="price-metrics"><div>API cost<b>{credit_usdt(api["price"])}</b></div>'
             f'<div>API sell price<b>{credit_usdt(sell)}</b>{e(inr_only(sell))}</div>'
             f'<div>Pricing rule<b>{e(mode)}</b></div><div>API stock<b>{api["stock"]:,}</b></div></div>'
@@ -1035,14 +1067,14 @@ async def r_pricing(x):
             f'<select aria-label="Price type" name="mode"><option value="percent">Markup %</option>'
             f'<option value="fixed"{" selected" if fixed is not None else ""}>Fixed USDT</option></select>'
             '<input name="value" aria-label="New value" type="number" inputmode="decimal" step="0.000001" min="0" placeholder="New value" required>'
-            f'<button class="btn">Save</button>{reset}</form></article>')
+            f'<button class="btn">Save</button>{reset}</form></div></details></article>')
     top = (f'<div class="two"><div class="card"><div class="k">Exchange rate</div><form method="post" action="{x.p}/pricing/rate" class="row">{hidden(x.csrf)}'
            f'<input name="rate" type="number" step="0.01" min="1" value="{RATE["inr"].normalize():f}"><span class="mu">₹ per $1</span><button class="btn">Save rate</button></form>'
            f'<div class="d">Used for every ₹ price and for UPI conversion.</div></div>'
            f'<div class="card"><div class="k">Default markup</div><form method="post" action="{x.p}/pricing/markup" class="row">{hidden(x.csrf)}'
            f'<input name="pct" type="number" step="0.01" min="0" value="{C.MARKUP_PERCENT.normalize():f}"><span class="mu">%</span><button class="btn">Save markup</button></form>'
            f'<div class="d">Applies to API products without an individual price rule.</div></div></div>')
-    listing = ("".join(cards) if cards else '<div class="panel empty">No API products available.</div>')
+    listing = ('<div class="price-list">' + "".join(cards) + '</div>' if cards else '<div class="panel empty">No API products available.</div>')
     return (head("Pricing", "Set a markup or a fixed price per unit in USDT. Fixed prices stay the same when API costs change.")
             + top + '<h2>API products</h2>'
             + '<p class="mu">Published stock with the same name sells first at the My products price. API pricing applies once it runs out.</p>'

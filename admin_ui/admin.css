@@ -215,7 +215,7 @@ dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12
 .ledger td .person{gap:8px}.ledger small{overflow-wrap:anywhere}
 .dep-caption{margin-top:18px}.dep-caption span{font-size:11px}
 }
-.price-item{margin-top:14px;overflow-wrap:anywhere}
+.price-item{overflow-wrap:anywhere}
 .price-item[hidden]{display:none}.price-item .person{min-width:0;white-space:normal}
 .price-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;background:var(--raise);padding:14px;border-radius:12px;margin:16px 0 12px;font-size:12px;color:var(--mu)}
 .price-metrics b{display:block;color:var(--ink);font-size:14px;margin-top:4px}
@@ -275,20 +275,16 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
 .actions>div{position:absolute;right:0;top:calc(100% + 10px);padding:6px;border:1px solid var(--line);background:var(--surface);border-radius:13px;box-shadow:var(--sh2);width:215px}
 #menu{display:none}
 .main{padding:30px var(--gutter) 68px;max-width:1580px}
-.dash-tools,.dash-tools label,.section-title,.section-title a,.comparison,.metric-label,.series-key,.series-key span{display:flex;align-items:center}
+.dash-tools,.dash-tools label,.section-title,.section-title a,.comparison,.metric-label{display:flex;align-items:center}
 .dash-tools{gap:10px;font-size:13px}
 .dash-tools label{position:relative}
 .dash-tools label svg{position:absolute;left:12px;width:16px;pointer-events:none}
 .dash-tools select{padding-left:36px;font:inherit;font-weight:570;background:var(--surface)}
 .dash-tools .btn,.dash-tools select{height:40px;min-height:40px}
 .dash-tools .btn{box-shadow:0 2px 4px #5838bd22}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
-.metric{position:relative;padding:19px 20px;background:var(--surface);border-radius:var(--r);border:1px solid var(--line);box-shadow:var(--sh1);min-width:0;--tone:var(--violet)}
-.metric.profit{--tone:var(--teal)}.metric.orders{--tone:var(--sky)}.metric.users{--tone:var(--gold)}
 .metric-label{font-size:14px;font-weight:580;color:var(--tx2);gap:10px}
 .metric-label i{display:grid;place-items:center;width:32px;height:32px;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent);border-radius:10px}
 .metric-label svg{stroke-width:2}
-.metric strong{display:block;line-height:1.15;font-size:clamp(24px,2vw,32px);font-weight:720;letter-spacing:-.045em;margin:13px 0 10px;overflow-wrap:anywhere}
 .comparison{gap:8px;flex-wrap:wrap;position:relative;z-index:1;width:fit-content;max-width:100%}
 .comparison small{font-size:11.5px;color:var(--mu)}
 .delta{font-weight:670;background:var(--raise);color:var(--tx2);border-radius:6px;font-size:12px;display:inline-flex;align-items:center;gap:2px;padding:2px 6px}
@@ -296,22 +292,15 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
 .delta.down{background:var(--rd-bg);color:var(--rd)}
 .delta .i{width:13px;height:13px;stroke-width:2.3}
 .delta.down svg{transform:rotate(90deg)}
-.spark{position:absolute;bottom:15px;right:16px;width:32%;height:44px;color:var(--tone)}
-.overview{display:grid;grid-template-columns:minmax(0,1.88fr) minmax(310px,1fr);gap:var(--gap);margin:var(--gap) 0}
-.overview>*{min-width:0}
 .section-title{justify-content:space-between;gap:10px}
-.section-title a,.inventory-link{font-size:13px;font-weight:630;gap:5px}
-.section-title a svg,.inventory-link svg{width:15px}
+.section-title a{font-size:13px;font-weight:630;gap:5px}
+.section-title a svg{width:15px}
 .section-title h2,.attention h2,.lifetime h2{margin:0}
 .section-title select{min-height:32px;padding:3px 8px;background:var(--surface);font:inherit;font-size:12px;font-weight:550;border-color:var(--line);border-radius:8px}
 .plot-mode{display:flex;align-items:center;background:var(--canvas);padding:3px;border-radius:9px}
 .plot-mode button{background:none;border:1px solid transparent;color:var(--mu);cursor:pointer;border-radius:7px;font:inherit;font-weight:600;font-size:12px;padding:4px 12px}
 .plot-mode [aria-pressed=true]{background:var(--surface);color:var(--ac);border-color:var(--line);box-shadow:0 1px 3px #16142e0c}
 .chart-box{display:flex;flex-direction:column}
-.series-key{margin:12px 0 15px;gap:18px}
-.series-key span{font-weight:520;color:var(--tx2);gap:7px;font-size:12.5px}
-.series-key span:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--violet)}
-.series-key span+span:before{background:var(--teal)}
 .plot{flex:1;position:relative;min-height:222px;touch-action:pan-y;cursor:crosshair}
 .plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .plot text{font-size:11.5px;fill:var(--mu);font-variant-numeric:tabular-nums}
@@ -349,7 +338,6 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
 .attention b{margin-left:auto;background:var(--raise);font-size:12px;padding:2px 9px;border-radius:7px}
 .attention .flagged{color:var(--am);background:var(--am-bg)}
 .attention a:nth-of-type(2) .flagged{color:var(--rd);background:var(--rd-bg)}
-.attention a.inventory-link{color:var(--ac);border:0;padding:18px 0 0;font-weight:640}
 .lifetime dl{display:flex;justify-content:space-between;flex-wrap:wrap;gap:18px;margin:16px 0 0}
 .lifetime dt{font-size:12.5px;color:var(--mu)}
 .lifetime dd{margin:4px 0 0;font-weight:680;font-size:16px}
@@ -367,21 +355,14 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
 @media(max-width:1250px){
  :root{--gap:15px;--gutter:22px}
  .app{grid-template-columns:216px minmax(0,1fr)}
- .metric{padding:16px}
- .overview .panel:not(.order-feed){padding:17px}
- .comparison small{display:none}
  .mini-table :is(td,th){padding-inline:8px}
  .mini-table td:first-child a{max-width:8em}
  .mini-table :is(td,th):first-child{padding-left:14px}
  .mini-table :is(td,th):last-child{padding-right:14px}
 }
 @media(max-width:1080px){
- .overview{grid-template-columns:repeat(2,minmax(0,1fr))}
- .chart-box,.order-feed{grid-column:1/-1}
- .ranking{grid-row:3;grid-column:1}.attention{grid-row:3;grid-column:2}
+ 
  .order-name{max-width:30vw}.mini-table td:first-child a{max-width:16em}
- .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
- .comparison small{display:block}
  .top{gap:10px}
  .quick kbd{display:none}
 }
@@ -398,22 +379,16 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
  .sub{margin-top:4px;font-size:12.5px}
 }
 @media(max-width:680px){
- .overview{display:flex;flex-direction:column}
- .order-feed{order:1}.attention{order:2}.ranking{order:3}
  .quick.ib{min-width:0;width:100%;max-width:330px;flex:0 1 auto}
  .actions summary span,.shop-state{display:none}
  .actions summary{padding:0;width:36px;min-height:36px}
  .top{gap:6px}
- .comparison small{display:none}
  .dash-tools{width:100%;justify-content:space-between;font-size:12.5px}
  .dash-tools select,.dash-tools .btn{height:38px;min-height:38px;padding-right:10px}
  .dash-tools .btn{padding-left:12px}
- .metric{padding:13px 14px}
  .metric-label{font-size:12.5px;gap:7px}
  .metric-label i{width:27px;height:27px;border-radius:8px}
  .metric-label svg{width:16px}
- .metric strong{font-size:22px;margin:11px 0 8px}
- .spark{width:36%;right:11px;bottom:11px;height:29px}
  .plot{min-height:194px}
  .section-title h2,.attention h2{font-size:16px}
  .order-feed .section-title{padding:16px}
@@ -438,9 +413,6 @@ h2{font-size:17px;font-weight:690;letter-spacing:-.03em}
 }
 @media(max-width:400px){
  :root{--gap:10px;--gutter:12px;--r:13px}
- .metric{padding:12px}
- .metric strong{font-size:20px}
- .overview .panel:not(.order-feed){padding:14px}
  .quick.ib{padding:0 8px;font-size:12px;gap:5px}
  .top{padding:0 8px}
  .plot-mode button{padding-inline:8px}
@@ -469,7 +441,6 @@ dialog .copy-ref{font-weight:620}
  .orders-list td:nth-child(5){width:100px}
  .orders-list .order-product :is(b,small){max-width:158px}
 }
-@media(min-width:1251px) and (max-width:1380px){.comparison small{display:none}}
 @media(max-width:980px){
  .orders-list .app-icon{display:none}
  .orders-list :is(th,td){font-size:12.5px;padding-inline:6px}
@@ -491,10 +462,6 @@ dialog .copy-ref{font-weight:620}
 @media(max-width:370px){
  .dash-tools{gap:6px;font-size:12px}
  .dash-tools .btn{padding-inline:9px}
- .metric{padding:11px}
- .metric strong{font-size:19px}
- .spark{width:30%;right:9px}
- .metric .delta{padding:2px 4px;font-size:11px}
  .auth{padding:12px}
 }
 
@@ -534,4 +501,178 @@ dialog .copy-ref{font-weight:620}
  .user-summary span{font-size:12px}
  .ph .dash-tools:not(:has(a)){width:auto}
  .ph:has(.dash-tools form:only-child) .sub{display:none}
+}
+
+/* Admin workspace */
+:root{
+ --canvas:#f5f7fa;--raise:#f6f8fb;--ink:#131e32;--tx2:#394961;--mu:#596981;
+ --ac:#3358d8;--ac2:#2345c3;--ac-soft:#edf2ff;--ac-ring:#3358d826;
+ --violet:#385feb;--prior:#8594ad;--line:#e1e6ee;--line2:#d4dbe6;
+ --r:14px;--sh1:0 1px 2px #14244006;--ease:cubic-bezier(.2,.7,.2,1)
+}
+[data-theme=dark]{
+ --canvas:#0e141e;--surface:#161f2d;--raise:#1e293a;--ink:#f0f4fb;--tx2:#ccd6e4;--mu:#a2b2c9;
+ --ac:#9fb9ff;--ac2:#c0d2ff;--ac-soft:#223354;--violet:#87a8ff;--prior:#8795ae;
+ --line:#293446;--line2:#39485c;--chart-grid:#303c50;--sh1:none
+}
+.main{max-width:1440px;margin:auto}
+.side .brand{padding-block:22px 12px}
+.nav .sec{padding-top:18px;font-size:10px}
+.nav a{margin:1px 0;padding:9px 12px;gap:12px}
+.nav a.on{background:#192844;color:#fff;box-shadow:0 2px 4px #1420330d}
+.nav a.on svg{color:#b4caff}
+[data-theme=dark] .nav a.on{background:var(--ac-soft);color:var(--ac)}
+.top{height:64px;background:color-mix(in srgb,var(--surface) 93%,transparent);backdrop-filter:blur(15px)}
+#close-menu{display:none}
+.btn,.ib,.nav a,.dock a,.dock button,.plot-mode button,.measure,.reports a,.attention a,.price-item summary,.actions a{
+ transition:color .18s,background-color .18s,border-color .18s,box-shadow .18s,transform .2s var(--ease)
+}
+.btn:not(.s),.top .ib,.plot-mode button{min-height:40px}
+.btn:not(.s){font-size:13px}
+.btn:active,.ib:active,.plot-mode button:active,.dock :is(button,a):active{transform:scale(.975)}
+.btn:disabled{opacity:.55;cursor:default;transform:none}
+@media(hover:hover){
+ .btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 3px 8px #10204013}
+ .plot-mode button:hover,.reports nav a:hover{color:var(--ac)}
+}
+@keyframes reveal-section{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:none}}
+.actions[open]>div,.report-view:not([hidden]),.price-item details[open] .price-edit,dialog[open]{animation:reveal-section .2s var(--ease)}
+.toolbar{gap:8px}
+.toolbar .search{flex:1;min-width:min(100%,220px);max-width:500px}
+.toolbar .search input{width:100%;min-width:0}
+.toolbar :is(select,input){min-height:40px}
+.toolbar .search svg{top:11px}
+.tw,.settings-list,.panel,.card{box-shadow:var(--sh1)}
+th{font-size:12px}
+tbody tr td{transition:background-color .14s}
+.grid:has(.kpi),.user-overview,.price-list,.growth,.reports{
+ border:1px solid var(--line);background:var(--surface);border-radius:var(--r);box-shadow:var(--sh1)
+}
+.grid:has(.kpi),.user-overview{gap:1px;background:var(--line);overflow:hidden}
+.grid>.kpi,.user-overview>.panel,.report-view :is(.tw,.panel){
+ margin:0;box-shadow:none;border:0;border-radius:0;background:var(--surface);min-width:0
+}
+.grid>.kpi .ic{display:none}
+.grid>.kpi .k{margin:0}
+.grid>.kpi .v{padding:0;font-size:clamp(20px,1.7vw,26px);overflow-wrap:anywhere}
+.user-overview .chart-box{min-width:0}
+.price-list{margin:16px 0}
+.price-item{margin:0}
+.price-item+.price-item{border-top:1px solid var(--line)}
+.price-item summary{list-style:none;display:flex;gap:14px;align-items:center;padding:15px 20px;cursor:pointer}
+.price-item summary::-webkit-details-marker{display:none}
+.price-item summary:hover,.price-item details[open] summary{background:var(--raise)}
+.price-item summary>.i{transition:transform .2s var(--ease);color:var(--mu)}
+.price-item details[open] summary>.i{transform:rotate(90deg)}
+.price-item .person{flex:1}
+.price-item .person>div{min-width:0}
+.price-brief{font-variant-numeric:tabular-nums;font-weight:660;text-align:right;max-width:43%}
+.price-brief small{display:block;font-weight:500;color:var(--mu)}
+.price-brief .loss{color:var(--rd);font-weight:650}
+.price-edit{padding:16px 20px 20px}
+.price-form{justify-content:flex-end}
+.price-source{overflow-wrap:anywhere}
+
+/* One shared canvas for the four measures. */
+.growth,.reports{overflow:hidden}
+.measures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.measure{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:18px clamp(14px,1.6vw,26px);
+ text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:0;cursor:pointer;min-width:0;font-variant-numeric:tabular-nums}
+.measure:hover{background:var(--raise)}
+.measure[aria-pressed=true]{background:linear-gradient(var(--ac-soft),var(--surface));box-shadow:inset 0 3px var(--ac)}
+.measure:focus-visible,.reports nav a:focus-visible,.price-item summary:focus-visible{outline-offset:-3px}
+.measure-name{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;color:var(--tx2)}
+.measure-name svg{width:16px;height:16px}
+.measure[aria-pressed=true] .measure-name{color:var(--ac)}
+.measure strong{font-size:clamp(23px,2vw,31px);font-weight:700;letter-spacing:-.045em;line-height:1.15;overflow-wrap:anywhere;max-width:100%}
+.measure .comparison{gap:6px;overflow-wrap:anywhere}
+.measure .delta{font-size:11.5px;max-width:100%}
+.growth-body{padding:20px 24px 14px}
+.growth-controls,.growth-key,.growth-key>*,.attention{display:flex;align-items:center}
+.growth-controls{justify-content:space-between;gap:8px;flex-wrap:wrap}
+.growth-controls h2{margin:0;font-size:18px}
+.plot-mode button{min-height:32px}
+.growth-key{gap:8px 24px;flex-wrap:wrap;font-size:12px;color:var(--tx2);font-weight:550;margin:4px 0 12px}
+.growth-key>*{gap:7px;min-height:32px}
+.growth-key span:before,.growth-key label:before{content:"";width:18px;border-top:3px solid var(--violet);border-radius:1px}
+.growth-key label:before{border-top:2px dashed var(--prior)}
+.growth-key label{cursor:pointer}
+.growth-key label:has(input:not(:checked)){color:var(--mu)}
+.growth-key input{margin:0;order:1;cursor:pointer}
+.growth .plot{height:clamp(220px,26vh,330px);min-height:0}
+.plot-tip{font-variant-numeric:tabular-nums;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;z-index:2}
+#growth-hint{color:var(--mu);font-size:11.5px;margin-top:14px}
+.attention.panel{gap:6px 14px;flex-wrap:wrap;margin:14px 0;padding:0 3px;background:none;box-shadow:none;border:0}
+.attention h2{font-size:13px;margin-right:auto}
+.attention a{padding:8px;gap:7px;border:0;font-size:13px;border-radius:8px}
+.attention a:hover{background:var(--surface)}
+.attention a svg{width:16px}
+.attention a svg:last-child{display:none}
+.attention b{background:var(--surface)}
+.reports nav{display:flex;gap:22px;padding:0 22px;border-bottom:1px solid var(--line)}
+.reports nav a{padding:16px 1px 14px;font-size:13.5px;text-decoration:none;font-weight:620;color:var(--mu);border-bottom:2px solid transparent}
+.reports [aria-current=location]{color:var(--ac);border-color:var(--ac)}
+.report-view{scroll-margin-top:135px}
+.report-view[hidden]{display:none}
+.report-view .section-title,.report-view .dep-caption{flex-wrap:wrap}
+.report-view .dep-caption{margin:0;padding:18px 22px}
+.report-view>.mu{padding:0 22px 16px}
+.report-view .ranking ol{grid-template-rows:none;grid-template-columns:minmax(0,1fr)}
+.report-view .order-name{max-width:35vw}
+.report-view .lifetime dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+.report-view .lifetime dd{overflow-wrap:anywhere}
+@media(max-width:860px){
+ .side .brand{padding-right:40px}
+ #close-menu{display:grid;position:absolute;right:10px;top:20px}
+ .dock{grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:3px}
+ .dock :is(a,button){display:grid;align-content:center;justify-items:center;gap:3px;padding:5px 0;border-radius:9px;font:600 11px/1.4 "DM Sans",sans-serif;min-height:46px}
+ .dock button{cursor:pointer;color:var(--mu);background:none;border:0}
+ .dock:not(:has(.active)) button{color:var(--ac);background:var(--ac-soft)}
+ .top{height:60px}
+ .top .ib,.actions summary.btn{min-width:40px;min-height:40px}
+ .attention.panel{gap:4px}
+ .attention h2{width:100%;margin:2px 0 0}
+ .attention a{flex:1;justify-content:space-between;min-height:42px}
+ .attention b{margin:0}
+}
+@media(max-width:700px){
+ .measures{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .measure{padding:13px 14px;gap:5px}
+ .measure strong{font-size:22px}
+ .measure .comparison small{font-size:11px}
+ .measure-name{font-size:12px;gap:6px}
+ .growth-body{padding:14px}
+ .growth-controls h2{font-size:16px}
+ .growth .plot{height:205px}
+ .growth-key{gap:5px 14px;margin:7px 0;font-size:11.5px}
+ .growth-key>*{gap:5px}
+ .growth-key span:before,.growth-key label:before{width:12px}
+ .growth .plot text{font-size:10.5px}
+ .plot-mode button{padding-inline:10px;min-height:34px}
+ .reports nav{justify-content:space-between;padding:0 14px;gap:5px}
+ .reports nav a{font-size:12.5px}
+ .report-view .dep-caption{padding:15px}
+ .report-view .order-name{max-width:100%}
+ .attention.panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:0}
+ .attention h2{grid-column:1/-1;padding:0 4px 3px}
+ .attention a{flex-direction:column-reverse;justify-content:flex-end;font-size:11px;padding:5px 0;gap:4px;text-align:center;line-height:1.4}
+ .attention a svg{display:none}
+ .attention a b{font-size:13px}
+ .price-item summary{padding:13px;gap:7px;font-size:13px}
+ .price-item .av{display:none}
+ .price-edit{padding:12px}
+ .price-form{gap:8px}
+ .btn.s{min-height:36px}
+ .dash-tools :is(.btn,select){min-height:40px}
+ .toolbar .search{max-width:none}
+}
+@media(max-width:380px){
+ .measure{padding:12px 10px}
+ .measure strong{font-size:20px}
+ .growth-body{padding:12px 10px}
+ .growth-key{font-size:11px;column-gap:9px}
+ .dock :is(a,button){font-size:10px}
+ .reports nav a{font-size:12px}
+ .reports nav{padding-inline:10px}
+ .dash-tools{gap:6px;flex-wrap:wrap}
 }
