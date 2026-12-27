@@ -160,9 +160,9 @@ Create `CODE ₹AMOUNT USES [DAYS]` (or `RANDOM`). Users redeem in **Wallet → 
 
 ### Web admin panel
 Set `ADMIN_WEB_PASSWORD` (long random string) on Render and open `https://<your-app>.onrender.com/admin`.
-- **Dashboard** compares 7, 14 or 30 UTC calendar days, including today so far, against the preceding period. Completed orders are grouped by creation date. Profit deducts recorded product costs. INR uses the current exchange rate. Export daily totals as a CSV or switch the chart to orders and signups.
+- **Dashboard** opens on all-time revenue in INR and USDT. Select Today for elapsed UTC hours or 7, 14 or 30 calendar days to compare with the preceding period. Charts group histories longer than 90 days by month. The CSV always contains daily totals for the selected window. Completed orders are grouped by creation date. Profit deducts recorded product costs. INR uses the current exchange rate. Select a metric for its chart, switch to cumulative values or compare against the previous period. The tabs below show Orders, Products, Deposits and All time totals.
 - **Users** shows the total account count, today’s signups and a daily or cumulative growth chart. Searching, filtering and paging the directory leave those totals unchanged.
-- **Needs attention** opens the review queue or filters your published local stock. Open order details to copy an ID or check costs. Delivery content stays private.
+- **Alerts** link to orders that need review and low or sold-out stock when present. Open order details to copy an ID or check costs. Delivery content stays private.
 - **Quick search** (Ctrl/Cmd + K) finds users, orders, deposits or local products. **Quick actions** opens product creation, promo codes, broadcasts and order review.
 - **Broadcast** inserts Telegram formatting and premium emoji from the bot theme. Use One user to check the actual Telegram rendering before sending to a larger audience.
 - **Settings** supports search and undo before saving. Users, deposits, pricing, bot screens and the audit log remain available in the sidebar. Deploy the bundled `admin_ui/` and `web/assets/` folders with the app. No new SQL migration is required for this redesign.

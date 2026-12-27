@@ -91,8 +91,8 @@ except OSError:
 
 def ui_files(prefix):
     return (f'<link rel="icon" href="{prefix}/ui/mark.svg">'
-            f'<link rel="stylesheet" href="{prefix}/ui/admin.css?v=studio2">'
-            f'<script src="{prefix}/ui/admin.js?v=studio2" defer></script>')
+            f'<link rel="stylesheet" href="{prefix}/ui/admin.css?v=minimal3">'
+            f'<script src="{prefix}/ui/admin.js?v=minimal3" defer></script>')
 
 
 THEME_JS = """<script>(function(){try{var t=localStorage.getItem('adm-theme');if(!t)t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
@@ -246,7 +246,7 @@ def person(name, sub="", seed=None) -> str:
 
 
 # ───────────────────────── page renderers (pure: take x = ctx, return html) ─────────────────────────
-def metric(label, key, icon, period, previous):
+def metric(label, key, period, previous):
     value = sum(row[key] for row in period)
     prior = sum(row[key] for row in previous)
     is_price = key in ("revenue", "profit")
@@ -254,6 +254,16 @@ def metric(label, key, icon, period, previous):
     def fmt(n):
         return inr_only(n) if is_price else f"{n:,}"
 
+    equivalent = ""
+    if key == "revenue":
+        whole, fraction = money(value).split(".")
+        equivalent = f'<span class="equivalent">{int(whole):,}.{fraction} USDT</span>'
+    pressed = "true" if key == "revenue" else "false"
+    result = (f'<button type="button" class="metric" data-measure="{key}" aria-pressed="{pressed}" '
+              f'aria-controls="growth-chart"><span class="metric-label">{label}</span>'
+              f'<span class="amount"><strong>{fmt(value)}</strong>{equivalent}</span>')
+    if not previous:
+        return result + "</button>"
     delta = value - prior
     if prior > 0:
         change = f'{abs(delta) * 100 / prior:.1f}%'
@@ -264,13 +274,9 @@ def metric(label, key, icon, period, previous):
         change = fmt(abs(delta))
     direction = "up" if delta > 0 else "down" if delta < 0 else "flat"
     arrow = ic("rise") if delta else ""
-    pressed = "true" if key == "revenue" else "false"
-    return (f'<button type="button" class="measure" data-measure="{key}" aria-pressed="{pressed}" '
-            f'aria-controls="growth-chart"><span class="measure-name">{ic(icon)}{e(label)}</span>'
-            f'<strong>{fmt(value)}</strong><span class="comparison"><span class="delta {direction}" '
-            f'aria-label="{direction} {change}">{arrow}{change}</span>'
-            f'<small>vs {fmt(prior)}</small></span>'
-            f'<svg class="trace {direction}" viewBox="0 0 92 32" aria-hidden="true"></svg></button>')
+    return (result + f'<span class="comparison"><span class="delta {direction}" '
+            f'title="Previous period · {fmt(prior)}" aria-label="{direction} {change}">{arrow}{change}</span>'
+            f'<small>vs {fmt(prior)}</small></span></button>')
 
 
 def report_csv(series):
@@ -286,35 +292,44 @@ def report_csv(series):
     return output.getvalue().encode("utf-8-sig")
 
 
-def trend_chart(series, previous):
+def trend_chart(series, previous=()):
+    if not series:
+        return ""
+    hourly = "T" in series[0]["day"]
+    monthly = len(series) > 90
+    if monthly:
+        months = {}
+        for day in series:
+            key = day["day"][:7]
+            row = months.setdefault(key, dict(day=key+"-01", revenue=0, profit=0, orders=0, users=0))
+            for field in ("revenue", "profit", "orders", "users"):
+                row[field] += day[field]
+        series = list(months.values())
     def point(day):
         return [day["day"], float(day["revenue"] * RATE["inr"]), float(day["profit"] * RATE["inr"]),
                 day["orders"], day["users"]]
-
     points = [point(day) for day in series]
     comparison = [point(day) for day in previous]
-    return f"""<div class="growth-body" id="growth-chart">
-    <div class="growth-controls">
+    interval = "Hourly" if hourly else "Monthly" if monthly else "Daily"
+    prior = "Yesterday" if hourly else "Previous period"
+    return f"""<section class="chart-box" id="growth-chart">
+    <div class="section-title">
       <h2 id="growth-heading" aria-live="polite">Revenue</h2>
       <div class="plot-mode" role="group" aria-label="Chart totals">
-        <button type="button" aria-pressed="true" data-mode="daily">Daily</button>
+        <button type="button" aria-pressed="true" data-mode="daily">{interval}</button>
         <button type="button" aria-pressed="false" data-mode="running">Cumulative</button>
       </div>
     </div>
-    <div class="readout">
-      <strong id="period-value">{inr_only(sum(day["revenue"] for day in series))}</strong>
-      <span id="period-caption">Last {len(series)} days</span>
-    </div>
-    <div class="plot" data-points="{e(json.dumps(points))}" data-previous="{e(json.dumps(comparison))}"
+    <div class="plot" data-interval="{interval}" data-points="{e(json.dumps(points))}" data-previous="{e(json.dumps(comparison))}"
       role="slider" tabindex="0" aria-labelledby="growth-heading" aria-valuemin="1" aria-valuemax="{len(series)}"
       aria-valuenow="{len(series)}" aria-describedby="growth-hint">
       <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div>
     </div>
-    <div class="growth-key"><span>Selected period</span>
-      <label><input type="checkbox" id="compare" checked>Previous period</label>
+    <div class="growth-key">
+      <label{'' if comparison else ' hidden'}><input type="checkbox" id="compare" checked>{prior}</label>
       <small id="growth-hint">Today is in progress · UTC</small>
     </div>
-    </div>"""
+    </section>"""
 
 
 def product_icon(name, prefix):
@@ -326,7 +341,9 @@ def product_icon(name, prefix):
 
 
 def ranking(x, products, rank, days):
-    choices = [("sales", "Revenue"), ("units", "Units sold"), ("all", "All time")]
+    choices = [("sales", "Revenue"), ("units", "Units sold")]
+    if days:
+        choices.append(("all", "All time"))
     options = "".join(f'<option value="{key}"{" selected" if key == rank else ""}>{label}</option>'
                       for key, label in choices)
     rows = ""
@@ -334,7 +351,7 @@ def ranking(x, products, rank, days):
         name = e(p["name"])
         rows += (f'<li>{product_icon(p["name"], x.p)}<div><b title="{name}">{name}</b>'
                  f'<small>{p["qty"]:,} sold</small></div><strong>{inr_only(p["revenue"])}</strong></li>')
-    return (f'<section class="panel ranking" id="ranking"><div class="section-title"><h2>Top products</h2>'
+    return (f'<section class="ranking"><div class="section-title"><h2>Top products</h2>'
             f'<form method="get" action="#products"><input type="hidden" name="days" value="{days}">'
             f'<select name="rank" aria-label="Rank products by" onchange="this.form.submit()">{options}</select></form></div>'
             + (f'<ol>{rows}</ol>' if rows else '<p class="empty">No product sales in this period.</p>') + '</section>')
@@ -348,7 +365,7 @@ def order_feed(x, orders):
         rows.append([f'<a href="{x.p}/orders?{e(urlencode({"q": oid}))}">{e(oid)}</a>',
                      f'<div class="recent-item">{product_icon(name, x.p)}<div class="order-name" title="{e(name)}">{e(name)}</div></div>',
                      inr_only(due or 0), status_pill(o["status"])])
-    return (f'<section class="panel order-feed"><div class="section-title"><h2>Recent orders</h2>'
+    return (f'<section class="order-feed"><div class="section-title"><h2>Recent orders</h2>'
             f'<a href="{x.p}/orders">View all {ic("arrow")}</a></div>'
             + table(["Order ID", "Product", "Amount", "Status"], rows, "No orders yet", "mini-table") + "</section>")
 
@@ -366,15 +383,16 @@ def attention(x, review, alerts):
     sold = sum(p["available"] == 0 for p in alerts) if alerts is not None else None
     low = len(alerts) - sold if alerts is not None else None
     links = [
-        ("Orders to review", "orders?status=review", "orders", review),
-        ("Out of stock", "inventory?stock=out", "box", sold),
-        ("Low stock", "inventory?stock=low", "alert", low),
+        ("to review", "orders?status=review", review),
+        ("sold out", "inventory?stock=out", sold),
+        ("low stock", "inventory?stock=low", low),
     ]
-    rows = "".join(f'<a href="{x.p}/{url}">{ic(icon)}{label}'
-                   f'<b class="{"flagged" if count else ""}">{count if count is not None else "Unavailable"}</b>'
-                   f'{ic("right")}</a>' for label, url, icon, count in links)
-    return (f'<section class="attention"><h2>Needs attention</h2>{rows}'
-            f'<a href="{x.p}/inventory" class="manage-link">Manage inventory {ic("arrow")}</a></section>')
+    rows = [f'<a href="{x.p}/{url}"><b>{count}</b> {label}</a>' for label, url, count in links if count]
+    if alerts is None:
+        rows.append(f'<a href="{x.p}/inventory">Stock unavailable</a>')
+    if not rows:
+        return ""
+    return ('<nav class="attention" aria-label="Needs attention">' + ic("alert") + "".join(rows) + '</nav>')
 
 
 def lifetime(st):
@@ -387,8 +405,8 @@ def lifetime(st):
         f'<div><dt>{label}</dt><dd>{value}</dd></div>' for label, value in items) + '</dl></section>'
 
 
-def kpi(label: str, value, note: str, icon: str, hero: bool = False) -> str:
-    return (f'<div class="card kpi{" hero" if hero else ""}"><div class="ic">{ic(icon)}</div><div class="k">{e(label)}</div>'
+def kpi(label: str, value, note: str) -> str:
+    return (f'<div class="kpi"><div class="k">{e(label)}</div>'
             f'<div class="v">{e(value)}</div><div class="d">{note}</div></div>')
 
 
@@ -401,35 +419,53 @@ async def optional_deposits(request):
         return None
 
 
-def day_picker(days):
-    options = "".join(f'<option value="{n}"{" selected" if n == days else ""}>Last {n} days</option>'
-                      for n in (7, 14, 30))
+def day_picker(days, *, dashboard=False):
+    choices = [(7, "Last 7 days"), (14, "Last 14 days"), (30, "Last 30 days")]
+    if dashboard:
+        choices = [(0, "All time"), (1, "Today")] + choices
+    options = "".join(f'<option value="{n}"{" selected" if n == days else ""}>{label}</option>'
+                      for n, label in choices)
     return (f'<label>{ic("calendar")}<select name="days" aria-label="Reporting period" '
             f'onchange="this.form.submit()">{options}</select></label>')
 
 
-def reporting_days(request):
-    return {"7": 7, "30": 30}.get(request.query.get("days"), 14)
+def reporting_days(request, *, dashboard=False):
+    raw = request.query.get("days")
+    if dashboard and raw in (None, "0", "all", "1", "today"):
+        return 1 if raw in ("1", "today") else 0
+    return {"7": 7, "30": 30}.get(raw, 14)
 
 
-async def r_dashboard(x, days=14, rank="sales"):
+async def r_dashboard(x, days=0, rank="sales"):
+    sales = (x.db.sales_report(2, product_days=1, hourly=True) if days == 1 else
+             x.db.sales_report(days * 2, product_days=days))
     st, (series, products), recent, orders, alerts = await asyncio.gather(
-        x.db.stats(), x.db.sales_report(days * 2, product_days=days),
+        x.db.stats(), sales,
         optional_deposits(D.recent(x.db)), x.db.list_orders_admin(limit=5), inventory_alerts(x.db))
-    previous, period = series[:days], series[days:]
-    if rank == "all":
+    split = 24 if days == 1 else days
+    previous, period = series[:split], series[split:]
+    if days == 1:
+        previous = previous[:len(period)]  # Compare the same UTC hours on both days.
+    if rank == "all" and days:
         top = await x.db.top_products(5)
     else:
+        if rank == "all":
+            rank = "sales"
         key = "qty" if rank == "units" else "revenue"
         top = sorted(products, key=lambda p: p[key], reverse=True)[:5]
-    measures = "".join(metric(label, key, icon, period, previous) for label, key, icon in (
-        ("Revenue", "revenue", "rupee"), ("Profit", "profit", "trend"),
-        ("Orders", "orders", "orders"), ("New users", "users", "users")))
-    tools = (f'<div class="dash-tools"><form method="get"><input type="hidden" name="rank" value="{rank}">'
-             f'{day_picker(days)}</form>'
-             f'<a class="btn g" href="?days={days}&amp;export=csv">{ic("download")} Export CSV</a></div>')
+    totals = period if days else [dict(revenue=st["revenue"], orders=st["orders"], users=st["users"],
+                                      profit=Decimal(str(st["revenue"])) - Decimal(str(st["cost"])))]
+    metrics = "".join(metric(label, key, totals, previous) for label, key in (
+        ("Revenue" if days else "All-time revenue", "revenue"), ("Profit", "profit"),
+        ("Orders", "orders"), ("New users" if days else "Total users", "users")))
+    tools = (f'<div class="dash-tools"><form method="get" action="{x.p}/"><input type="hidden" name="rank" value="{rank}">'
+             f'{day_picker(days, dashboard=True)}</form>'
+             f'<a class="btn g" href="?days={days}&amp;export=csv" aria-label="Export CSV" title="Export CSV">{ic("download")}<span>Export CSV</span></a></div>')
     start, end = (datetime.fromisoformat(d["day"]) for d in (period[0], period[-1]))
-    subtitle = f'{start:%d %b} – {end:%d %b %Y} UTC · vs previous {days} days'
+    subtitle = f'{start:%d %b %Y} – {end:%d %b %Y} UTC'
+    if days:
+        subtitle = ("Today · UTC · vs yesterday" if days == 1 else
+                    f'{start:%d %b} – {end:%d %b %Y} UTC · vs previous {days} days')
     latest = (f'<div class="dep-caption"><h2>Latest wallet credits</h2><a href="{x.p}/deposits">View deposits {ic("arrow")}</a></div>'
               + deposit_table(x, recent))
     views = [
@@ -440,20 +476,18 @@ async def r_dashboard(x, days=14, rank="sales"):
     ]
     links = "".join(f'<a href="#{key}" aria-controls="{key}">{label}</a>' for key, label, _ in views)
     panels = "".join(f'<div class="report-view" id="{key}">{body}</div>' for key, _, body in views)
-    return (head("Store overview", subtitle, tools)
-            + '<section class="growth">' + trend_chart(period, previous)
-            + f'<div class="measures" role="group" aria-label="Growth metric">{measures}</div></section>'
-            + '<div class="operations">'
-            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>'
-            + attention(x, int(st["review"]), alerts) + '</div>')
+    return (head("Dashboard", subtitle, tools)
+            + f'<div class="metrics" role="group" aria-label="Growth metric">{metrics}</div>'
+            + trend_chart(period, previous) + attention(x, int(st["review"]), alerts)
+            + f'<section class="reports"><nav aria-label="Store reports">{links}</nav>{panels}</section>')
 
 
 def user_overview(total, counts):
     # Count all accounts, independently of search filters and table pagination.
-    summary = f'<div class="metric-label"><i>{ic("users")}</i>Total users</div><strong>{total:,}</strong>'
+    summary = f'<div><div class="metric-label">Total users</div><strong>{total:,}</strong></div>'
     if not counts or sum(counts.values()) > total:
-        return (f'<div class="user-overview"><section class="panel user-summary">{summary}</section>'
-                '<section class="panel mu">User growth data is temporarily unavailable.</section></div>')
+        return (f'<div class="user-overview"><section class="user-summary">{summary}</section>'
+                '<section class="mu">User growth data is temporarily unavailable.</section></div>')
     new_users = sum(counts.values())
     running = total - new_users
     points = []
@@ -461,10 +495,10 @@ def user_overview(total, counts):
         running += count
         points.append([day, count, running])
     return f"""<div class="user-overview">
-    <section class="panel user-summary">{summary}
+    <section class="user-summary">{summary}
     <div><span>New in {len(counts)} days</span><b>{new_users:,}</b></div>
     <div><span>Joined today</span><b>{points[-1][1]:,}</b></div></section>
-    <section class="panel chart-box"><div class="section-title"><h2>User growth</h2>
+    <section class="chart-box"><div class="section-title"><h2>User growth</h2>
     <div class="plot-mode"><button aria-pressed="true" data-mode="new">Daily</button>
     <button aria-pressed="false" data-mode="total">Total</button></div></div>
     <div class="plot" data-points="{e(json.dumps(points))}" role="slider" tabindex="0"
@@ -503,7 +537,7 @@ async def r_users(x, q="", pg=0, banned="", days=14):
             f'<input type="hidden" name="days" value="{days}"><select name="banned" aria-label="Account status"><option value="">All users</option><option value="1"{" selected" if banned=="1" else ""}>Banned</option>'
             f'<option value="0"{" selected" if banned=="0" else ""}>Active</option></select><button class="btn">Search</button>'
             + (f'<a href="{x.p}/users?days={days}">Reset</a>' if q or banned else "") + '</form>')
-    return (head("Users", "All accounts · Daily signups in UTC", period) + analytics + form + table(["User", "Telegram ID", "Balance", "Total spent", "Status", "Joined"], rows, "No users found")
+    return (head("Users", "All accounts · Daily signups in UTC", period) + analytics + form + table(["User", "Telegram ID", "Balance", "Total spent", "Status", "Joined"], rows, "No users found", "users-list")
             + pager(f"{x.p}/users", pg, more, "&amp;" + e(urlencode({"q": q, "banned": banned, "days": days}))))
 
 
@@ -540,10 +574,10 @@ async def r_user(x, uid: int):
         hist_rows = []
     hrows = [[when(h["at"]), '<span class="pill ok nodot">Added</span>' if h["action"] == "balance_add" else '<span class="pill bad nodot">Deducted</span>', e(h["detail"]), f'<span class="mu">{e(h["actor"])}</span>'] for h in hist_rows]
     hist = f'<h2>Wallet adjustments</h2>{table(["When", "Type", "Amount and reason", "By"], hrows, "No manual adjustments yet")}'
-    cards = (f'<div class="grid">{kpi("Wallet balance", inr_only(u["balance"], up=False), e(usdt(u["balance"])) + " available to spend", "deposits")}'
-             f'{kpi("Total spent", inr_only(u["total_spent"]), e(usdt(u["total_spent"])) + " lifetime purchases", "cart")}'
-             f'{kpi("Verified invites", refs["verified"], "earned " + e(credit_usdt(refs["earned"])), "users")}'
-             f'{kpi("Joined", str(u["created_at"] or "")[:10] or "—", "last seen " + when(u["last_seen"]), "check")}</div>')
+    cards = (f'<div class="grid">{kpi("Wallet balance", inr_only(u["balance"], up=False), e(usdt(u["balance"])) + " available to spend")}'
+             f'{kpi("Total spent", inr_only(u["total_spent"]), e(usdt(u["total_spent"])) + " lifetime purchases")}'
+             f'{kpi("Verified invites", refs["verified"], "earned " + e(credit_usdt(refs["earned"])))}'
+             f'{kpi("Joined", str(u["created_at"] or "")[:10] or "—", "last seen " + when(u["last_seen"]))}</div>')
     badge = '<span class="pill bad">Banned</span>' if u["is_banned"] else '<span class="pill ok">Active</span>'
     name = e(u["first_name"] or u["tg_id"])
     sub = (f'<a href="{x.p}/users">‹ Users</a> · ID <code>{u["tg_id"]}</code> · {("@" + e(u["username"])) if u["username"] else "no username"}'
@@ -598,7 +632,7 @@ async def r_orders(x, status="", q="", pg=0):
             + (f'<a href="{x.p}/orders">Reset</a>' if q or status else "") + '</form>')
     note = (f'<div class="callout">{ic("alert")}<div>These orders got an uncertain response from the supplier. Check with the supplier before refunding, '
             f'then adjust the user’s wallet manually.</div></div>') if status == "review" else ""
-    return (head("Orders", "Open an order for costs, profit and fulfillment status.") + note + form
+    return (head("Orders") + note + form
             + table(["Product / Order ID", "User", "Amount", "Status", "Date (UTC)", ""], rows, "No orders match", "orders-list")
             + pager(f"{x.p}/orders", pg, more, "&amp;" + e(urlencode({"status": status, "q": q}))))
 
@@ -978,10 +1012,10 @@ async def r_inventory(x, key, supplier="", query="", state=""):
     products = await stock.listings(x.db, key or None, admin=True)
     if not key:
         live = [p for p in products if p["active"]]
-        cards = (kpi("Live products", len(live), f"{len(products)-len(live)} hidden", "pricing", True)
-                 + kpi("In stock", sum(p["available"] for p in products), "Including hidden products", "inbox")
-                 + kpi("Delivered", sum(p["sold"] for p in products), "All channels", "cart")
-                 + kpi("Needs stock", sum(p["available"] <= p["low_at"] for p in live), "Low or sold out", "orders"))
+        cards = (kpi("Live products", len(live), f"{len(products)-len(live)} hidden")
+                 + kpi("In stock", sum(p["available"] for p in products), "Including hidden products")
+                 + kpi("Delivered", sum(p["sold"] for p in products), "All channels")
+                 + kpi("Needs stock", sum(p["available"] <= p["low_at"] for p in live), "Low or sold out"))
         filters = {"": "All stock", "low": "Low stock", "out": "Sold out", "ready": "Live", "hidden": "Paused or draft"}
         if state not in filters:
             state = ""
@@ -1003,7 +1037,7 @@ async def r_inventory(x, key, supplier="", query="", state=""):
                          f'<small>{e(p["category"])}</small></div></div>', f'<span class="pill {tone}">{label}</span>',
                          e(p["price"]), p["available"], p["sold"], "On" if p["reseller"] else "Off",
                          f'<a class="btn g s" href="{url}?key={p["key"]}">Manage</a>'])
-        return (head("My products", "A matching API name shares one listing. Your published stock sells first.",
+        return (head("My products", "",
                      f'<a class="btn" href="{url}?key=new">+ Add product</a>')
                 + f'<div class="grid">{cards}</div><h2>Inventory · {len(rows)}</h2>{tools}'
                 + inventory_table(["Product", "Status", "USDT", "Available", "Sold", "Reseller API", ""], rows,
@@ -1637,16 +1671,17 @@ def setup(app: web.Application, ctx):
 
     # ---- read pages
     async def h_dash(request, x, form):
-        days = reporting_days(request)
+        days = reporting_days(request, dashboard=True)
         rank = request.query.get("rank")
         if rank not in ("sales", "units", "all"):
             rank = "sales"
         if request.query.get("export") == "csv":
             series = await x.db.series(days)
-            await x.db.audit("web", "sales_export", str(days), "Daily totals")
+            window = f"{days}d" if days else "all"
+            await x.db.audit("web", "sales_export", str(days or "all"), "Daily totals")
             return web.Response(body=report_csv(series), content_type="text/csv", charset="utf-8", headers={
                 "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": f'attachment; filename="sales-{series[-1]["day"]}-{days}d.csv"'})
+                "Content-Disposition": f'attachment; filename="sales-{series[-1]["day"]}-{window}.csv"'})
         return render(request, x, "Dashboard", await r_dashboard(x, days, rank), "")
 
     async def h_users(request, x, form):
