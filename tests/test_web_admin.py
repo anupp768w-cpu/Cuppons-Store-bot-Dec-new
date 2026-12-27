@@ -1,0 +1,134 @@
+"""Dashboard and directory with synthetic, isolated store data."""
+import csv
+import html
+import io
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from aiohttp import web
+from aiohttp.test_utils import AioHTTPTestCase
+
+import demo
+import webadmin as admin
+from db import DB, DBError
+
+
+class AdminUITests(AioHTTPTestCase):
+    async def get_application(self):
+        self.db = AsyncMock()
+        self.db.stats.return_value = dict(users=1587, orders=105, review=3, revenue=16, cost=7,
+                                          balances=11, deposits=21)
+        self.db._req.return_value = []
+        self.db.search_users.return_value = []
+        self.db.list_orders_admin.return_value = []
+        app = web.Application()
+        admin.setup(app, SimpleNamespace(db=self.db, bot=None, get_products=None, MARKUPS={},
+                                         markup=None, set_runtime=None, E=None))
+        self.path = admin.C.ADMIN_WEB_PATH
+        self.auth = {"Cookie": "adm="+admin.make_token()}
+        return app
+
+    async def get(self, path):
+        response = await self.client.get(self.path + path, headers=self.auth)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        return await response.text()
+
+    async def test_users_graph_is_store_wide_and_filters_persist(self):
+        counts = {f"2026-05-{i:02}": i for i in range(1, 8)}
+        self.db.user_signups.return_value = counts
+        row = dict(tg_id=10, first_name="Name", username=None, balance=1, total_spent=1,
+                   is_banned=True, created_at="2026-05-07")
+        self.db.search_users.return_value = [row] * (admin.PAGE + 1)
+        page = await self.get("/users?q=ABC%26D&banned=1&days=7&page=1")
+        self.assertIn("Total users</div><strong>1,587", page)
+        self.assertIn("Joined today</span><b>7", page)
+        self.assertIn("New in 7 days</span><b>28", page)
+        self.assertIn('data-mode="total"', page)
+        self.assertIn('page=2&amp;q=ABC%26D&amp;banned=1&amp;days=7', page)
+        self.db.user_signups.assert_awaited_once_with(7)
+        self.db.search_users.assert_awaited_once_with("ABC&D", admin.PAGE+1, admin.PAGE, True)
+        data = json.loads(html.unescape(re.search('data-points="([^"]+)"', page)[1]))
+        self.assertEqual(data[0], ["2026-05-01", 1, 1560])
+        self.assertEqual(data[-1], ["2026-05-07", 7, 1587])
+        self.db.search_users.return_value = []
+        empty = await self.get("/users?q=absent&days=7")
+        self.assertIn("No users found", empty)
+        self.assertIn("Total users</div><strong>1,587", empty)
+        self.db.user_signups.side_effect = DBError("offline")
+        fallback = await self.get("/users")
+        self.assertIn("temporarily unavailable", fallback)
+        self.assertIn("Total users</div><strong>1,587", fallback)
+        self.db.stats.side_effect = DBError("offline")
+        self.assertIn("No users found", await self.get("/users"))
+
+    async def test_report_inputs_are_bounded_and_do_not_include_delivery_items(self):
+        db = object.__new__(DB)
+        today = datetime.now(timezone.utc)
+        old = (today - timedelta(days=8)).isoformat()
+        now = today.isoformat()
+        db._fetch_all = AsyncMock(side_effect=[
+            [dict(created_at=old, charged=2, cost_usdt=0, product_name="Old", quantity=1),
+             dict(created_at=now, charged=0, cost_usdt=4, product_name="Gift", quantity=1)],
+            [dict(created_at=old), dict(created_at=now), dict(created_at=now)]])
+        series, products = await db.sales_report(14, product_days=7)
+        self.assertEqual(len(series), 14)
+        self.assertEqual(products, [dict(name="Gift", qty=1, revenue=0)])
+        self.assertEqual(series[-1]["profit"], -4)
+        self.assertEqual(series[-1]["users"], 2)
+        self.assertEqual(series[-2]["users"], 0)
+        self.assertNotIn("items", db._fetch_all.await_args_list[0].args[1]["select"])
+        self.assertEqual(db._fetch_all.await_args.args[1]["select"], "created_at")
+        self.db.sales_report.return_value = series, products
+        with patch.object(admin.stock, "listings", AsyncMock(return_value=[])):
+            page = await self.get("/?days=7&rank=units")
+        self.assertIn("Needs attention", page)
+        self.assertIn("Gift", page)
+        self.assertNotIn(">Old<", page)
+        self.assertNotIn("NaN", page)
+        self.assertIn('href="'+self.path+'/orders?status=review"', page)
+        self.db.sales_report.assert_awaited_once_with(14, product_days=7)
+        self.db.top_products.assert_not_awaited()
+
+    async def test_export_auth_and_static_allowlist(self):
+        for path in ("/", "/users", "/?export=csv"):
+            r = await self.client.get(self.path+path, allow_redirects=False)
+            self.assertEqual(r.status, 302)
+        self.db.series.assert_not_awaited()
+        self.db.series.return_value = [dict(day="2026-05-01", revenue=Decimal(10), profit=Decimal(-2),
+                                            orders=3, users=8)]
+        with patch.dict(admin.RATE, inr=Decimal(90)):
+            data = await self.get("/?days=3650&export=csv")
+        self.db.series.assert_awaited_once_with(14)
+        self.assertEqual(list(csv.reader(io.StringIO(data)))[1],
+                         ["2026-05-01","10","-2","900.00","-180.00","3","8"])
+        self.db.audit.assert_awaited_once()
+        for name in ("admin.css", "admin.js", "dm.woff2", "mark.svg", "brands.svg"):
+            r = await self.client.get(self.path+"/ui/"+name)
+            self.assertEqual(r.status, 200)
+            self.assertTrue(await r.read())
+        self.assertEqual((await self.client.get(self.path+"/ui/webadmin.py")).status, 404)
+
+    async def test_inventory_links_and_order_details(self):
+        products = [dict(key="own_"+str(i).zfill(16), active=i!=3, launched=True, name=name,
+                         category="AI", available=amount, low_at=2, price=2, sold=1, reseller=False)
+                    for i,(name,amount) in enumerate([("ChatGPT",1),("Gemini",0),("Canva",3),("ChatGPT old",1)])]
+        with patch.object(admin.stock, "listings", AsyncMock(return_value=products)):
+            low = await self.get("/inventory?stock=low&q=chat")
+            self.assertIn("ChatGPT",low)
+            self.assertNotIn("ChatGPT old",low)
+            self.assertNotIn("Gemini",low)
+            out = await self.get("/inventory?stock=out")
+            self.assertIn("Gemini",out)
+            self.assertNotIn("ChatGPT",out)
+        self.db.list_orders_admin.return_value = [dict(tg_id=12, order_id="ABC", product_name="<script>test",
+            quantity=1, status="completed", charged=0, cost_usdt=1, created_at="2026", items=["private-content"])]
+        details = await self.get("/orders")
+        self.assertIn("Order details",details)
+        self.assertIn("-1.00 USDT",details)
+        self.assertIn("&lt;script&gt;test",details)
+        self.assertNotIn("private-content",details)
