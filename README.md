@@ -160,8 +160,13 @@ Create `CODE ₹AMOUNT USES [DAYS]` (or `RANDOM`). Users redeem in **Wallet → 
 
 ### Web admin panel
 Set `ADMIN_WEB_PASSWORD` (long random string) on Render and open `https://<your-app>.onrender.com/admin`.
-Dashboard (revenue chart, top products), Users (search, ban, add/deduct wallet), Orders (review queue), Deposits, Pricing (₹ rate, default + per-product markup),
-Promo codes, **Customize screens (live preview)**, Settings, Broadcast, Audit log.
+- **Dashboard** compares 7, 14 or 30 UTC calendar days, including today so far, against the preceding period. Completed orders are grouped by creation date. Profit deducts recorded product costs. INR uses the current exchange rate. Export daily totals as a CSV or switch the chart to orders and signups.
+- **Users** shows the total account count, today’s signups and a daily or cumulative growth chart. Searching, filtering and paging the directory leave those totals unchanged.
+- **Needs attention** opens the review queue or filters your published local stock. Open order details to copy an ID or check costs. Delivery content stays private.
+- **Quick search** (Ctrl/Cmd + K) finds users, orders, deposits or local products. **Quick actions** opens product creation, promo codes, broadcasts and order review.
+- **Broadcast** inserts Telegram formatting and premium emoji from the bot theme. Use One user to check the actual Telegram rendering before sending to a larger audience.
+- **Settings** supports search and undo before saving. Users, deposits, pricing, bot screens and the audit log remain available in the sidebar. Deploy the bundled `admin_ui/` and `web/assets/` folders with the app. No new SQL migration is required for this redesign.
+
 Security: signed HttpOnly cookie, CSRF token on every action, login rate-limit, every change recorded in the audit log.
 Web panel needs webhook mode (`RENDER_EXTERNAL_URL` / `WEBHOOK_BASE_URL`), not polling.
 

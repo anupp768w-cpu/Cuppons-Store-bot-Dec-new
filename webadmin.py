@@ -5,17 +5,20 @@ Security: signed HttpOnly SameSite=Strict session cookie, per-session CSRF token
 everything HTML-escaped. All changes are written to the audit log.
 """
 import asyncio
-from contextlib import ExitStack
+import csv
 import hashlib
 import hmac
 import html
+import io
 import json
 import logging
 import random
 import re
 import time
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -28,7 +31,8 @@ import broadcasts
 import stock
 import source_sale
 import feed
-from theme import category_of, raw_category
+import theme
+from theme import category_of, raw_category, simpleicons_slug
 import supplier_pricing as pricing
 import screens as S
 from db import DBError, SEGMENT_LABELS
@@ -77,322 +81,31 @@ def _ip(request) -> str:
 
 
 # ───────────────────────── layout ─────────────────────────
-CSS = """
-:root{
---canvas:#f5f6fa;--surface:#fff;--raise:#f8f9fb;--ink:#0f172a;--tx2:#475467;--mu:#62708a;--line:#e6e8ee;--line2:#d5d9e2;
---side:#101529;--side2:#131b2e;--side-tx:#9aa5bd;--side-on:#fff;--side-line:rgba(255,255,255,.07);
---ac:#4b4bd2;--ac2:#3e3ebf;--ac-soft:#eeedff;--ac-ring:rgba(52,81,209,.28);
---gr:#067647;--gr-bg:#e7f6ee;--rd:#b42318;--rd-bg:#fdecea;--am:#a15c07;--am-bg:#fdf3dc;--bl:#175cd3;--bl-bg:#e8f0fe;
---sh1:0 1px 2px rgba(16,24,40,.05);--sh2:0 8px 24px -8px rgba(16,24,40,.18);--r:15px;
---bubble:#e9f1f8;--bubble-tx:#10202e;--chart-grid:#e9ebf1;color-scheme:light}
-[data-theme=dark]{
---canvas:#0a0f1a;--surface:#111827;--raise:#161e2f;--ink:#eef1f7;--tx2:#b4bccd;--mu:#9aa8c1;--line:#1f2937;--line2:#2b3648;
---side:#070b14;--side2:#0f1626;--side-line:rgba(255,255,255,.06);
---ac:#a4abff;--ac2:#c2c6ff;--ac-soft:#292c4f;--ac-ring:rgba(123,147,255,.35);
---gr:#4ade9a;--gr-bg:rgba(74,222,154,.12);--rd:#ff8a8a;--rd-bg:rgba(255,120,120,.12);--am:#f5be5c;--am-bg:rgba(245,190,92,.12);--bl:#8ab4ff;--bl-bg:rgba(138,180,255,.12);
---sh1:none;--sh2:0 8px 24px -8px rgba(0,0,0,.6);--bubble:#1c2b3b;--bubble-tx:#e8eef5;--chart-grid:#1c2535;color-scheme:dark}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.55 Inter,"SF Pro Text",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased}
-a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
-code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--raise);border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:var(--tx2)}
-svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+ASSETS = Path(__file__).parent / "web" / "assets"
+UI = Path(__file__).parent / "admin_ui"
+try:
+    BRAND_ICONS = frozenset(re.findall(r'id="([a-z0-9]+)"', (ASSETS / "brands.svg").read_text(encoding="utf-8")))
+except OSError:
+    BRAND_ICONS = frozenset()
 
-/* shell */
-.app{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100vh}
-.side{background:var(--side);color:var(--side-tx);padding:18px 14px;position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column}
-.brand{display:flex;gap:12px;align-items:center;padding:6px 8px 20px;color:#fff}
-.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#5b78ff,#2a3fb8);display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 14px -4px rgba(52,81,209,.7)}
-.brand b{display:block;font-size:15px;font-weight:700;letter-spacing:-.01em;line-height:1.2}.brand small{color:var(--side-tx);font-size:12px}
-.nav{flex:1}
-.nav .sec{font-size:11.5px;font-weight:600;color:#5f6b85;padding:18px 12px 7px}
-.nav a{display:flex;align-items:center;gap:12px;color:var(--side-tx);padding:9px 12px;border-radius:9px;font-weight:550;margin-bottom:2px;position:relative;transition:background .15s,color .15s}
-.nav a:hover{background:var(--side2);color:#fff;text-decoration:none}
-.nav a.on{background:var(--side2);color:var(--side-on)}
-.nav a.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:#6f8aff}
-.nav a.on svg{color:#8ea3ff}
-.nav .badge{margin-left:auto;background:var(--rd);color:#fff;border-radius:99px;font-size:11px;font-weight:700;padding:0 7px;line-height:18px}
-.side-foot{border-top:1px solid var(--side-line);padding-top:14px;margin-top:14px;display:flex;align-items:center;gap:10px}
-.side-foot .av{width:34px;height:34px;border-radius:50%;background:var(--side2);display:grid;place-items:center;color:#c9d3ee;font-weight:700;font-size:13px;border:1px solid var(--side-line)}
-.side-foot .who{flex:1;min-width:0;color:#e5e9f4;font-weight:600;font-size:13px;line-height:1.25}.side-foot .who small{display:block;color:#6f7b95;font-weight:500;font-size:11.5px}
-.side-foot button{background:none;border:0;color:var(--side-tx);cursor:pointer;padding:8px;border-radius:8px;display:grid}.side-foot button:hover{background:var(--side2);color:#fff}
-.stage{min-width:0;display:flex;flex-direction:column}
-.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:60px;padding:0 32px;background:color-mix(in srgb,var(--canvas) 86%,transparent);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
-.top .crumb{color:var(--mu);font-weight:550}.top .crumb b{color:var(--ink);font-weight:650}
-.top .sp{flex:1}
-.ib{background:var(--surface);border:1px solid var(--line);color:var(--tx2);width:36px;height:36px;border-radius:10px;display:grid;place-items:center;cursor:pointer;box-shadow:var(--sh1)}.ib:hover{border-color:var(--line2);color:var(--ink)}
-#menu{display:none}
-.main{padding:30px 32px 72px;max-width:1280px;width:100%}
-.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
-h1{font-size:26px;line-height:1.2;margin:0;letter-spacing:-.022em;font-weight:720;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.sub{color:var(--mu);margin:6px 0 0;font-size:14px}
-h2{font-size:15px;margin:32px 0 12px;font-weight:680;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
-h2 .mu{font-weight:500;font-size:13px}
 
-/* surfaces */
-.panel,.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh1)}
-.card{padding:18px 20px}.panel{padding:20px 22px}
-.panel>h2:first-child,.panel>.ph-in:first-child h2{margin-top:0}
-.k{color:var(--mu);font-size:13px;font-weight:600}
-.v{font-size:28px;font-weight:720;letter-spacing:-.025em;margin-top:6px;line-height:1.1;font-variant-numeric:tabular-nums}
-.d{color:var(--mu);font-size:12.5px;margin-top:6px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.kpi{position:relative;overflow:hidden}
-.kpi .v{padding-right:44px}.kpi .ic{position:absolute;right:16px;top:16px;width:34px;height:34px;border-radius:10px;background:var(--ac-soft);color:var(--ac);display:grid;place-items:center}
-.kpi.hero{background:linear-gradient(160deg,#2a3fb8,#3a56e0 60%,#4b6bff);border:0;color:#fff;box-shadow:0 14px 30px -14px rgba(52,81,209,.8)}
-.kpi.hero .k,.kpi.hero .d{color:rgba(255,255,255,.78)}.kpi.hero .ic{background:rgba(255,255,255,.16);color:#fff}
-.split{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(280px,1fr);gap:14px;margin-top:14px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.stat{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.stat:last-child{border-bottom:0;padding-bottom:0}.stat:first-child{padding-top:0}
-.stat .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--raise);color:var(--tx2);border:1px solid var(--line)}
-.stat .t{flex:1;min-width:0}.stat .t b{display:block;font-size:12.5px;color:var(--mu);font-weight:600}.stat .t span{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.stat.warn{background:var(--rd-bg);border-radius:10px;padding:12px;margin-top:12px;border-bottom:0}.stat.warn:first-child{margin-top:0}.stat.warn .ic{background:var(--surface);color:var(--rd);border-color:transparent}.stat.warn .t span{color:var(--rd)}
-.legend{display:flex;gap:16px;color:var(--mu);font-size:12.5px;font-weight:550}.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.ph-in{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}.ph-in h2{margin:0}.ph-in p{margin:3px 0 0;color:var(--mu);font-size:13px}
-.chart text{fill:var(--mu);font-size:11px;font-variant-numeric:tabular-nums}
-.chart .hit{fill:transparent;cursor:crosshair}.chart .hit:hover+circle,.chart .hit:hover~circle.p{opacity:1}
+def ui_files(prefix):
+    return (f'<link rel="icon" href="{prefix}/ui/mark.svg">'
+            f'<link rel="stylesheet" href="{prefix}/ui/admin.css">'
+            f'<script src="{prefix}/ui/admin.js" defer></script>')
 
-/* tables */
-.tw{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh1)}
-table{width:100%;border-collapse:separate;border-spacing:0}
-th,td{padding:12px 16px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
-th{color:var(--mu);font-size:12.5px;font-weight:600;background:var(--raise);position:sticky;top:0}
-tbody tr{transition:background .12s}tbody tr:hover td{background:var(--raise)}tr:last-child td{border-bottom:0}
-td{font-variant-numeric:tabular-nums}
-.tw.form-table td:first-child{white-space:normal;min-width:240px}
-.person{display:flex;align-items:center;gap:11px}.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12.5px;color:#fff;flex:none}
-.person b{font-weight:620;display:block;line-height:1.25}.person small{color:var(--mu);font-size:12px}
-.bar{height:6px;background:var(--raise);border-radius:9px;min-width:90px;overflow:hidden;border:1px solid var(--line)}.bar i{display:block;height:100%;background:linear-gradient(90deg,#4b6bff,#2a3fb8);border-radius:9px}
-.empty{text-align:center;padding:46px 20px;color:var(--mu)}.empty .ei{width:44px;height:44px;border-radius:12px;background:var(--raise);border:1px solid var(--line);display:grid;place-items:center;margin:0 auto 12px;color:var(--mu)}.empty b{display:block;color:var(--ink);margin-bottom:3px}
-
-/* controls */
-input,select,textarea{background:var(--surface);border:1px solid var(--line2);color:var(--ink);border-radius:9px;padding:9px 12px;font:inherit;max-width:100%;min-height:38px;transition:border-color .15s,box-shadow .15s;box-shadow:var(--sh1)}
-input::placeholder,textarea::placeholder{color:var(--mu)}
-input:focus,select:focus,textarea:focus{outline:0;border-color:var(--ac);box-shadow:0 0 0 4px var(--ac-ring)}
-input[type=checkbox]{min-height:0;width:16px;height:16px;accent-color:var(--ac);vertical-align:-3px;margin-right:6px;padding:0;box-shadow:none}
-textarea{width:100%;min-height:200px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.6}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--ac);color:#fff;border:1px solid transparent;border-radius:9px;padding:0 16px;min-height:38px;font:inherit;font-weight:620;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.12),inset 0 1px 0 rgba(255,255,255,.14);transition:background .15s,transform .05s;text-decoration:none!important}
-.btn:hover{background:var(--ac2)}.btn:active{transform:translateY(1px)}
-[data-theme=dark] .btn{color:#0b1020}
-.btn.g{background:var(--surface);color:var(--ink);border-color:var(--line2);box-shadow:var(--sh1)}.btn.g:hover{background:var(--raise)}
-.btn.r{background:var(--surface);color:var(--rd);border-color:color-mix(in srgb,var(--rd) 35%,var(--line2));box-shadow:var(--sh1)}.btn.r:hover{background:var(--rd-bg)}
-.btn.s{min-height:30px;padding:0 11px;font-size:12.5px;border-radius:8px}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
-.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
-.search{position:relative}.search svg{position:absolute;left:11px;top:10px;color:var(--mu);width:17px;height:17px}.search input{padding-left:36px;min-width:280px}
-.mu{color:var(--mu)}.pg{display:flex;gap:10px;margin:18px 0;align-items:center;justify-content:flex-end;color:var(--mu)}
-label.mu{display:inline-flex;align-items:center}
-
-/* pills */
-.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:650;background:var(--raise);color:var(--tx2);border:1px solid var(--line);line-height:20px}
-.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}
-.pill.nodot::before{display:none}
-.ok{color:var(--gr);background:var(--gr-bg);border-color:transparent}.bad{color:var(--rd);background:var(--rd-bg);border-color:transparent}.warn{color:var(--am);background:var(--am-bg);border-color:transparent}.info{color:var(--bl);background:var(--bl-bg);border-color:transparent}
-
-/* flash / toast */
-.flash{position:fixed;top:72px;right:24px;z-index:50;display:flex;gap:10px;align-items:center;max-width:380px;padding:12px 16px;border-radius:12px;font-weight:600;background:var(--surface);color:var(--ink);border:1px solid var(--line2);box-shadow:var(--sh2);animation:tin .3s ease-out}
-.flash::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--gr);flex:none}.flash.bad::before{background:var(--rd)}
-.flash.bad{color:var(--ink);background:var(--surface)}.flash.ok{background:var(--surface)}
-.flash.out{opacity:0;transform:translateY(-6px);transition:.35s}
-@keyframes tin{from{opacity:0;transform:translateY(-8px)}}
-.flash.inline{position:static;max-width:none;margin-bottom:14px;animation:none}
-
-/* telegram preview */
-.phone{background:var(--raise);border:1px solid var(--line);border-radius:16px;padding:14px;position:sticky;top:76px}
-.phone .hd{display:flex;align-items:center;gap:10px;margin-bottom:12px;color:var(--mu);font-size:12.5px;font-weight:600}
-.bubble{background:var(--bubble);color:var(--bubble-tx);border-radius:16px 16px 16px 4px;padding:12px 14px;max-width:380px;white-space:pre-wrap;word-break:break-word;box-shadow:var(--sh1)}
-.bubble blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--ac);background:rgba(127,127,127,.1);border-radius:4px}.bubble code,.bubble pre{background:rgba(127,127,127,.16);padding:1px 5px;border-radius:5px;border:0}
-.hint{font-size:12.5px;color:var(--mu);margin:8px 0}
-.callout{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:12px;background:var(--am-bg);color:var(--am);margin-bottom:16px;font-weight:550}
-.callout svg{margin-top:2px}
-
-/* login */
-.auth{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100vh}
-.auth .art{background:radial-gradient(900px 500px at 15% 10%,rgba(91,120,255,.35),transparent 60%),#0b1220;color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
-.auth .art::after{content:"";position:absolute;inset:auto -120px -160px auto;width:460px;height:460px;border-radius:50%;border:1px solid rgba(255,255,255,.08);box-shadow:0 0 0 60px rgba(255,255,255,.02),0 0 0 120px rgba(255,255,255,.015)}
-.auth h2.big{font-size:34px;line-height:1.15;letter-spacing:-.03em;margin:0 0 14px;max-width:420px;font-weight:720;display:block}.auth .art p{color:#9aa5bd;max-width:380px;margin:0;font-size:15px}
-.auth .form{display:grid;place-items:center;padding:32px;background:var(--canvas)}
-.auth .box{width:100%;max-width:370px}.auth .box h1{font-size:24px}.auth .box .sub{margin-bottom:24px}
-.auth .box input{width:100%;min-height:42px}.auth .box .btn{width:100%;min-height:42px}
-.auth .fld{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}.auth .fld label{font-weight:620;font-size:13px}
-.auth .foot{color:#6f7b95;font-size:12.5px}
-
-.inv-jump{display:none!important}
-.zip-state{border-radius:12px;background:var(--am-bg);color:var(--am);padding:14px 16px;margin:12px 0 18px;overflow-wrap:anywhere}
-.zip-state.saved{background:var(--gr-bg);color:var(--gr)}
-.zip-state.error{background:var(--rd-bg);color:var(--rd)}
-.zip-state strong,.zip-state b{display:block;font-size:15px}
-.zip-state b{margin:6px 0 3px;color:var(--ink)}
-.zip-state small{display:block;font-size:13px;margin-top:5px;line-height:1.5}
-#zip-feedback{font-size:13px;font-weight:600;color:var(--bl);overflow-wrap:anywhere}
-#zip-feedback:empty{display:none}
-#zip-progress{width:100%;accent-color:var(--ac)}
-.inv-form h2{margin-top:0}
-.inv-form{min-width:0;scroll-margin-top:76px}
-.inv-form input,.inv-form textarea{min-width:0}
-.inv-form .fld{display:flex;flex-direction:column;gap:7px;margin-bottom:16px}
-.inv-form .fld label{font-size:13px;font-weight:600;color:var(--mu)}
-.inv-form .fld textarea{resize:vertical;line-height:1.5}
-.inv-name{overflow-wrap:anywhere;min-width:0}
-@media(max-width:1020px){
-.inv-jump{display:inline-flex!important}
-.inv-table table,.inv-table tbody{display:block}
-.inv-table thead{display:none}
-.inv-table tr{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px;padding:16px;border-bottom:1px solid var(--line)}
-.inv-table tr:last-child{border:0}
-.inv-table td{display:block;white-space:normal;overflow-wrap:anywhere;min-width:0;padding:0;border:0}
-.inv-table td:first-child,.inv-table td:last-child{grid-column:1/-1}
-.inv-table td:last-child .btn{width:100%}
-.inv-table td:not(:first-child):not(:last-child)::before{display:block;content:attr(data-label);color:var(--mu);font-size:12px;margin-bottom:4px}
-.inv-table .person{white-space:normal;overflow-wrap:anywhere}
-}
-@media(max-width:1020px){.split{grid-template-columns:1fr}.two{grid-template-columns:1fr}.phone{position:static}}
-@media(max-width:860px){
-.app{grid-template-columns:1fr}
-.side{position:fixed;left:0;top:0;bottom:0;width:272px;z-index:40;transform:translateX(-102%);transition:transform .25s ease;box-shadow:var(--sh2)}
-body.nav-open .side{transform:none}body.nav-open::after{content:"";position:fixed;inset:0;background:rgba(5,9,18,.55);z-index:30}
-#menu{display:grid}.grid{grid-template-columns:1fr 1fr;gap:10px}.kpi .v{font-size:21px;padding-right:0}.kpi .ic{display:none}.card{padding:14px 15px}.top{padding:0 16px}.main{padding:22px 16px 60px}
-h1{font-size:22px}.flash{left:16px;right:16px;max-width:none}
-.search input{min-width:0;width:100%}.search{flex:1 1 100%}
-.auth{grid-template-columns:1fr}.auth .art{display:none}
-}
-/* Navigation and payment reports */
-.main{margin:0 auto}.side{background:linear-gradient(175deg,#181e3a,var(--side) 46%)}
-.nav a.on{background:#343868}.nav a.on svg{color:#caceff}.nav .sec{color:#939dba}
-.logo,.kpi.hero{background:linear-gradient(120deg,#34339d,#5759ed)}
-.kpi .v{padding-right:0;font-size:clamp(21px,1.9vw,28px);overflow-wrap:anywhere}
-.kpi .ic{top:12px;right:12px;width:29px;height:29px}
-.kpi .k{margin-right:24px}
-.kpi:nth-child(2) .ic{background:var(--gr-bg);color:var(--gr)}
-.kpi:nth-child(3) .ic{background:var(--am-bg);color:var(--am)}
-.quick.ib{display:flex;align-items:center;gap:9px;width:auto;padding:0 10px;font:inherit;font-size:13px;color:var(--tx2)}
-.quick kbd{font:11px system-ui;padding:0 5px;border-radius:4px;border:1px solid var(--line);background:var(--raise)}
-.dock,#theme .day,[data-theme=dark] #theme .night{display:none}
-[data-theme=dark] #theme .day{display:block}
-dialog{border:1px solid var(--line2);border-radius:19px;width:min(440px,92vw);color:var(--ink);background:var(--surface);padding:24px;box-shadow:var(--sh2)}
-dialog::backdrop{background:#0a102577;backdrop-filter:blur(4px)}
-dialog h2{font-size:19px;margin:0 0 20px}dialog p{overflow-wrap:anywhere}
-dialog form[method=dialog]{float:right}dialog form[method=get]{display:grid;gap:10px}
-dialog .btn.g{justify-content:flex-start;min-height:44px}dialog input{width:100%}
-dialog .copy-ref{border:none;background:none;color:var(--ac);cursor:pointer;float:right;font-weight:600}
-dialog dl{margin-bottom:0}dialog dt{font-size:12px;color:var(--mu);margin-top:12px}dialog dd{margin:2px 0;overflow-wrap:anywhere;user-select:all}
-.seg{background:var(--line);display:inline-flex;padding:4px;border-radius:11px;gap:2px}
-.seg a{color:var(--tx2);font-weight:600;padding:6px 14px;border-radius:8px;font-size:13px;text-decoration:none}
-.seg .selected{box-shadow:var(--sh1);background:var(--surface);color:var(--ac)}
-.dep-switch,.dep-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.dep-caption{margin:24px 0 10px}.dep-caption h2{margin:0}.dep-caption span{font-size:12px;color:var(--mu)}
-.dep-caption a{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
-.dep-filters{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:14px 0 18px}
-.dep-filters .search{flex:1 1 258px;min-width:0}.dep-filters .search input{width:100%;min-width:0}
-.dep-filters select{font-size:13px;padding:8px;min-height:42px}.dep-filters .btn{min-height:42px}
-.reset{font-size:13px;padding:6px;font-weight:600}
-.dep-stats{display:grid;grid-template-columns:1.25fr 1fr .8fr 1fr;gap:16px}
-.dep-stats>div{border-left:1px solid var(--line);padding-left:18px;min-width:0}
-.dep-stats>div:first-child{border:0;padding:0}
-.dep-stats span{display:flex;align-items:center;gap:7px;color:var(--mu);font-size:13px;font-weight:550}
-.dep-stats span svg{color:var(--ac)}
-.dep-stats b{display:block;letter-spacing:-.035em;margin-top:7px;font-size:clamp(20px,1.85vw,27px);line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.dep-stats small,.ledger td small{color:var(--mu);font-size:12px;font-weight:500;letter-spacing:0}
-.mix{height:9px;margin:23px 0 12px;border-radius:8px;overflow:hidden;display:flex}
-.mix i+i{border-left:2px solid var(--surface)}
-.mix-labels{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:var(--tx2)}
-.mix-labels i{display:inline-block;height:9px;width:9px;margin-right:6px;border-radius:3px}
-.mix-labels b{color:var(--ink);margin-left:3px}
-.ledger td strong+small,.ledger td[data-col=Date] small,.ledger td[data-col="Last credit"] small{display:block}
-.ledger td[data-col=Date],.ledger td[data-col="Last credit"]{font-size:13px}
-.credit-label{display:none}
-.ledger td:first-child{width:29%;white-space:normal;overflow-wrap:anywhere}
-.ledger td:last-child{text-align:right}
-.depositors td[data-col="Wallet balance"] strong{color:var(--gr)}
-.depositors td[data-col="Wallet balance"] small{display:block}
-.depositors th,.depositors td{padding-inline:10px}
-.ledger .btn svg{width:14px}.ledger .btn{color:var(--ac)}
-.dep-user{color:var(--ink);display:block}.dep-user:hover{color:var(--ac)}
-.dep-user b{font-weight:650}.dep-user small{display:block;margin-top:3px}
-@media(max-width:1150px){
-.dep-stats{grid-template-columns:1.3fr 1fr}.dep-stats>div:nth-child(3){border:0;padding:0}
-.ledger th,.ledger td{padding:10px}
-}
-@media(max-width:860px){
-.app{grid-template-columns:minmax(0,1fr)}.main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
-.dock{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);z-index:22}
-.dock a{display:grid;justify-items:center;gap:3px;padding:6px;border-radius:10px;color:var(--mu);font-size:11px;font-weight:600;text-decoration:none}
-.dock a.active{background:var(--ac-soft);color:var(--ac)}
-.quick span,.quick kbd{display:none}.quick.ib{padding:0 8px}
-.top .crumb{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top{gap:8px}
-}
-@media(max-width:730px), (min-width:861px) and (max-width:1080px){
-.main{padding-inline:14px}.panel{padding:16px}.kpi .v{font-size:20px}.kpi .k{margin:0}
-.dep-stats{gap:14px 8px;grid-template-columns:1.08fr 1fr}.dep-stats>div{padding-left:10px}
-.dep-stats span{font-size:12px;gap:4px}.dep-stats .i{width:14px}
-.dep-stats b{font-size:19px}.mix{margin:16px 0 10px}.mix-labels{gap:6px 12px}
-.mix-labels span{display:flex;align-items:center;width:100%}.mix-labels b{margin-left:auto}
-.dep-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.dep-filters .search{grid-column:1/-1}.dep-filters select{width:100%}
-.dep-filters .reset{text-align:center}.dep-filters .reset:nth-child(even){grid-column:1/-1}.seg{flex:1}.seg a{flex:1;text-align:center;padding-inline:9px}
-.dep-switch{flex-direction:column;align-items:stretch}
-.ledger.tw{border:0;box-shadow:none;background:transparent;overflow:visible}
-.ledger table,.ledger tbody{display:block}.ledger thead{display:none}
-.ledger tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:11px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:10px}
-.ledger td,.ledger td:first-child{display:block;border:none;padding:0;width:auto;white-space:normal;font-size:13px;overflow-wrap:anywhere}
-.ledger tr:hover td{background:transparent}.ledger td:nth-child(even){text-align:right}
-.ledger td:nth-child(2){font-size:15px}
-.ledger:not(.depositors) td:is(:nth-child(3),:nth-child(4)),.depositors td:is(:nth-child(4),:nth-child(5)){border-top:1px solid var(--line);padding-top:10px;align-self:stretch}
-.depositors tr{grid-template-columns:repeat(2,minmax(0,1fr))}
-.depositors td:first-child{grid-column:1/-1}
-.depositors td:nth-child(even){text-align:left}.depositors td:nth-child(odd):not(:first-child){text-align:right}
-.depositors td:is(:nth-child(2),:nth-child(3)){font-size:15px;align-self:start}
-.depositors td:is(:nth-child(2),:nth-child(3))::before{content:attr(data-col);display:block;color:var(--mu);font-size:12px}
-.credit-label{display:inline;color:var(--mu)}
-.ledger .btn{min-height:36px}.ledger td[data-col="Last credit"] small,.ledger td[data-col=Date] small{display:inline;margin-left:5px}
-.ledger td .person{gap:8px}.ledger small{overflow-wrap:anywhere}
-.dep-caption{margin-top:18px}.dep-caption span{font-size:11px}
-}
-.price-item{margin-top:14px;overflow-wrap:anywhere}
-.price-item[hidden]{display:none}.price-item .person{min-width:0;white-space:normal}
-.price-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;background:var(--raise);padding:14px;border-radius:12px;margin:16px 0 12px;font-size:12px;color:var(--mu)}
-.price-metrics b{display:block;color:var(--ink);font-size:14px;margin-top:4px}
-.price-source{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
-.price-form{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.price-form input,.price-form select{width:150px;min-width:0}
-#price-search{width:100%}
-@media(max-width:720px),(min-width:861px) and (max-width:1020px){
-.price-form,.price-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.price-form input,.price-form select{width:100%;padding-inline:7px}
-.price-form .btn:only-of-type{grid-column:1/-1}
-}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-"""
 
 THEME_JS = """<script>(function(){try{var t=localStorage.getItem('adm-theme');if(!t)t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>"""
-UI_JS = """<script>(function(){var b=document.body;
-var m=document.getElementById('menu');if(m)m.addEventListener('click',function(){b.classList.toggle('nav-open')});
-document.addEventListener('keydown',function(ev){if(ev.key==='Escape')b.classList.remove('nav-open')});
-var t=document.getElementById('theme');if(t)t.addEventListener('click',function(){var d=document.documentElement,n=d.getAttribute('data-theme')==='dark'?'light':'dark';d.setAttribute('data-theme',n);try{localStorage.setItem('adm-theme',n)}catch(e){}});
-var search=document.getElementById('price-search');
-if(search)search.oninput=function(){
-var q=search.value.trim().toLowerCase(),found=false;
-document.querySelectorAll('.price-item').forEach(function(card){
-card.hidden=!card.querySelector('.person').textContent.toLowerCase().includes(q);if(!card.hidden)found=true});
-document.getElementById('price-empty').hidden=found};
-var finder=document.getElementById('finder'), receipt=document.getElementById('receipt');
-function find(){if(!document.querySelector('dialog[open]')){finder.showModal();finder.querySelector('input').focus()}}
-document.getElementById('find').onclick=find;
-document.addEventListener('keydown',function(ev){if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();find()}});
-document.querySelectorAll('button.receipt').forEach(function(btn){btn.onclick=function(){
-receipt.querySelector('div').replaceChildren(btn.nextElementSibling.content.cloneNode(true));receipt.showModal()}});
-receipt.addEventListener('click',async function(ev){
-var btn=ev.target.closest('button.copy-ref');if(!btn)return;
-var field=btn.parentElement.nextElementSibling;
-try{await navigator.clipboard.writeText(field.textContent);btn.textContent='Copied'}
-catch(err){window.getSelection().selectAllChildren(field);btn.textContent='Selected'}});
-document.addEventListener('click',function(ev){if(b.classList.contains('nav-open')&&!ev.target.closest('.side,#menu'))b.classList.remove('nav-open')});
-var f=document.querySelector('.flash:not(.inline)');if(f)setTimeout(function(){f.classList.add('out');setTimeout(function(){f.remove()},400)},4200);
-if(new URLSearchParams(location.search).has('m')&&history.replaceState){var u=new URL(location.href);u.searchParams.delete('m');u.searchParams.delete('ok');history.replaceState(null,'',u.pathname+(u.search||''))}
-})();</script>"""
-
 _IC = {
+    "calendar": '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+    "rupee": '<path d="M6 4h12M6 9h12M8 4h2a5 5 0 0 1 0 10H7l8 7"/>',
+    "plus": '<path d="M5 12h14M12 5v14"/>',
+    "right": '<path d="m9 6 6 6-6 6"/>',
+    "rise": '<path d="M5 19 19 5M6 5h13v13"/>',
+    "box": '<path d="M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/>',
+    "code": '<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',
+    "eye": '<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    "lock": '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
     "download": '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     "arrow": '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>',
@@ -424,9 +137,11 @@ def ic(name: str, cls: str = "") -> str:
     return f'<svg class="i {cls}" viewBox="0 0 24 24" aria-hidden="true">{_IC[name]}</svg>'
 
 
-NAV = [("", "Dashboard", "dash"), ("users", "Users", "users"), ("orders", "Orders", "orders"), ("deposits", "Deposits", "deposits"),
-       ("|", "Store", ""), ("inventory", "My products", "pricing"), ("source", "Source Code", "orders"), ("pricing", "Pricing", "pricing"), ("promos", "Promo codes", "promos"),
-       ("|", "Bot", ""), ("screens", "Customize screens", "screens"), ("settings", "Settings", "settings"), ("broadcast", "Broadcast", "broadcast"), ("audit", "Audit log", "audit")]
+NAV = [("", "Dashboard", "dash"), ("orders", "Orders", "orders"), ("users", "Users", "users"), ("deposits", "Deposits", "deposits"),
+       ("|", "Store", ""), ("inventory", "My products", "box"), ("pricing", "Pricing", "pricing"),
+       ("promos", "Promo codes", "promos"), ("source", "Source code", "code"),
+       ("|", "Management", ""), ("broadcast", "Broadcast", "broadcast"), ("screens", "Bot screens", "screens"),
+       ("audit", "Audit log", "audit"), ("settings", "Settings", "settings")]
 
 
 def initials(name) -> str:
@@ -441,7 +156,7 @@ def avatar_bg(seed) -> str:
 
 
 def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "", bad: bool = False, prefix: str = "") -> str:
-    nav = ""
+    nav = '<div class="sec">Overview</div>'
     for key, label, icon in NAV:
         if key == "|":
             nav += f'<div class="sec">{e(label)}</div>'
@@ -451,26 +166,37 @@ def page(title: str, body: str, active: str = "", csrf: str = "", flash: str = "
     bn = e(C.BOT_NAME)
     dock = "".join(f'<a href="{prefix}/{k}" class="{"active" if k == active else ""}">{ic(icon)}{label}</a>'
                    for k,label,icon in NAV[:4])
+    status = ('<span class="shop-state paused">Maintenance</span>' if C.MAINTENANCE
+              else '<span class="shop-state">Store open</span>')
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>{e(title)} · {bn}</title>{THEME_JS}<style>{CSS}</style></head><body>
-<div class="app"><aside class="side"><div class="brand"><div class="logo">{initials(C.BOT_NAME)[:1]}</div><div><b>{bn}</b><small>Admin console</small></div></div>
+<meta name="robots" content="noindex,nofollow"><title>{e(title)} · {bn}</title>{THEME_JS}{ui_files(prefix)}</head><body>
+<div class="app"><aside class="side" id="sidebar">
+<a class="brand" href="{prefix}/"><img src="{prefix}/ui/mark.svg" width="38" height="38" alt=""><div><b>{bn}</b><small>Admin panel</small></div></a>
 <nav class="nav">{nav}</nav>
-<div class="side-foot"><div class="av">A</div><div class="who">Administrator<small>Signed in</small></div>
-<form method="post" action="{prefix}/logout" style="margin:0"><input type="hidden" name="csrf" value="{csrf}"><button title="Log out" aria-label="Log out">{ic("logout")}</button></form></div></aside>
-<div class="stage"><header class="top"><button class="ib" id="menu" aria-label="Menu">{ic("menu")}</button><div class="crumb">{bn} <span style="opacity:.5">/</span> <b>{e(title)}</b></div><div class="sp"></div>
-<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Quick search</span><kbd>Ctrl K</kbd></button>
-<button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon","night")}{ic("sun","day")}</button></header>
+<div class="side-foot"><div class="avatar">A</div><div class="who">Administrator<small>Store admin</small></div>
+<form method="post" action="{prefix}/logout">{hidden(csrf)}<button class="ib" title="Log out" aria-label="Log out">{ic("logout")}</button></form></div></aside>
+<div class="stage"><header class="top">
+<button class="ib" id="menu" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">{ic("menu")}</button>
+<button class="quick ib" id="find" aria-label="Quick search">{ic("search")}<span>Search users, orders, products…</span><kbd>Ctrl K</kbd></button>
+<div class="top-space"></div>{status}
+<button class="ib" id="theme" aria-label="Toggle dark mode">{ic("moon","night")}{ic("sun","day")}</button>
+<details class="actions"><summary class="btn g" aria-label="Quick actions">{ic("plus")}<span>Quick actions</span></summary>
+<div><a href="{prefix}/inventory?key=new">{ic("box")}Add product</a>
+<a href="{prefix}/promos">{ic("promos")}Create promo code</a>
+<a href="{prefix}/broadcast">{ic("broadcast")}New broadcast</a>
+<a href="{prefix}/orders?status=review">{ic("alert")}Review orders</a></div></details></header>
 <main class="main">{fl}{body}</main></div></div>
 <nav class="dock" aria-label="Shortcuts">{dock}</nav>
 <dialog id="finder"><form method="dialog"><button class="ib" aria-label="Close">{ic("close")}</button></form>
 <h2>Quick search</h2><form method="get" action="{prefix}/users">
-<input type="search" name="q" placeholder="Name, ID, reference or UTR" aria-label="Search term" maxlength="100" required>
+<input type="search" name="q" placeholder="Name, ID, product, reference or UTR" aria-label="Search term" maxlength="100" required>
 <button class="btn g" formaction="{prefix}/users">{ic("users")} Users</button>
 <button class="btn g" formaction="{prefix}/orders">{ic("orders")} Orders</button>
 <button class="btn g" name="view" value="payments" formaction="{prefix}/deposits">{ic("deposits")} Deposits</button>
+<button class="btn g" formaction="{prefix}/inventory">{ic("box")} Products</button>
 </form></dialog>
 <dialog id="receipt"><form method="dialog"><button class="ib" aria-label="Close">{ic("close")}</button></form><div></div></dialog>
-{UI_JS}</body></html>"""
+</body></html>"""
 
 
 def head(title: str, sub: str = "", actions: str = "") -> str:
@@ -482,8 +208,9 @@ def table(head_: list[str], rows: list[list[str]], empty="Nothing here yet.", cl
     if not rows:
         return f'<div class="panel empty"><div class="ei">{ic("inbox")}</div><b>{e(empty)}</b></div>'
     th = "".join(f"<th>{e(h)}</th>" for h in head_)
-    tr = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return f'<div class="tw {cls}"><table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table></div>'
+    tr = "".join("<tr>" + "".join(f'<td data-label="{e(label)}">{c}</td>'
+                                  for label, c in zip(head_, row, strict=True)) + "</tr>" for row in rows)
+    return f'<div class="tw records {cls}"><table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table></div>'
 
 
 def when(ts) -> str:
@@ -511,52 +238,125 @@ def person(name, sub="", seed=None) -> str:
 
 
 # ───────────────────────── page renderers (pure: take x = ctx, return html) ─────────────────────────
-def _compact(v: float) -> str:
-    if v >= 10_000_000:
-        return f"₹{v/10_000_000:.1f}Cr"
-    if v >= 100_000:
-        return f"₹{v/100_000:.1f}L"
-    if v >= 1_000:
-        return f"₹{v/1_000:.1f}k"
-    return f"₹{v:,.0f}"
+def metric(label, key, icon, period, previous):
+    value = sum(row[key] for row in period)
+    prior = sum(row[key] for row in previous)
+    is_price = key in ("revenue", "profit")
+
+    def fmt(n):
+        return inr_only(n) if is_price else f"{n:,}"
+
+    delta = value - prior
+    if prior > 0:
+        change = f'{abs(delta) * 100 / prior:.1f}%'
+    elif not delta:
+        change = "0%"
+    else:
+        # With a zero/negative baseline the absolute difference is more useful.
+        change = fmt(abs(delta))
+    direction = "up" if delta > 0 else "down" if delta < 0 else "flat"
+    arrow = ic("rise") if delta else ""
+    points = e(json.dumps([float(r[key]) for r in period]))
+    return (f'<article class="metric {key}"><div class="metric-label"><i>{ic(icon)}</i>{label}</div>'
+            f'<strong>{fmt(value)}</strong><div class="comparison"><span class="delta {direction}" '
+            f'title="Previous period · {fmt(prior)}" aria-label="{direction} {change}">{arrow}{change}</span><small>vs {fmt(prior)}</small></div>'
+            f'<svg class="spark" aria-hidden="true" data-spark="{points}"></svg></article>')
 
 
-def trend_chart(series: list[dict]) -> str:
-    """Revenue (area) + profit (line), INR. Pure inline SVG, no JS."""
-    rate = float(RATE["inr"])
-    rev = [float(s["revenue"]) * rate for s in series]
-    prf = [float(s["profit"]) * rate for s in series]
-    n = len(series)
-    W, H, pl, pr, pt, pb = 760, 270, 52, 24, 14, 30
-    top = max(rev + prf + [1.0])
-    step = 10 ** (len(str(int(top))) - 1)
-    for m in (1, 2, 2.5, 5, 10):
-        if step * m * 4 >= top:
-            top = step * m * 4
-            break
-    iw, ih = W - pl - pr, H - pt - pb
-    px = lambda i: pl + (iw * i / (n - 1) if n > 1 else iw / 2)
-    py = lambda v: pt + ih - ih * v / top
-    grid = ""
-    for g in range(5):
-        v = top * g / 4
-        y = py(v)
-        grid += f'<line x1="{pl}" x2="{W-pr}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--chart-grid)" stroke-width="1"/><text x="{pl-8}" y="{y+4:.1f}" text-anchor="end">{_compact(v)}</text>'
-    pts_r = " ".join(f"{px(i):.1f},{py(v):.1f}" for i, v in enumerate(rev))
-    pts_p = " ".join(f"{px(i):.1f},{py(v):.1f}" for i, v in enumerate(prf))
-    area = f"M{px(0):.1f},{py(0):.1f} L{pts_r.replace(' ', ' L')} L{px(n-1):.1f},{py(0):.1f}Z"
-    xl, dots = "", ""
-    every = max(1, (n + 7) // 8)
-    for i, s in enumerate(series):
-        if i == n - 1 or (i % every == 0 and i <= n - 1 - every / 2):
-            xl += f'<text x="{px(i):.1f}" y="{H-9}" text-anchor="middle">{e(s["day"][5:])}</text>'
-        bw = iw / max(1, n)
-        dots += (f'<g><rect class="hit" x="{px(i)-bw/2:.1f}" y="{pt}" width="{bw:.1f}" height="{ih}"><title>{e(s["day"])}\nRevenue ₹{rev[i]:,.0f}\nProfit ₹{prf[i]:,.0f}\nOrders {s["orders"]}</title></rect>'
-                 f'<circle class="p" cx="{px(i):.1f}" cy="{py(rev[i]):.1f}" r="3.5" fill="var(--surface)" stroke="var(--ac)" stroke-width="2" opacity="{1 if i == n - 1 else 0}" pointer-events="none"/></g>')
-    return (f'<svg class="chart" viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="Revenue and profit per day">'
-            f'<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--ac);stop-opacity:.28"/><stop offset="1" style="stop-color:var(--ac);stop-opacity:0"/></linearGradient></defs>'
-            f'{grid}<path d="{area}" fill="url(#ga)"/><polyline points="{pts_r}" fill="none" stroke="var(--ac)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>'
-            f'<polyline points="{pts_p}" fill="none" stroke="var(--gr)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round"/>{xl}{dots}</svg>')
+def report_csv(series):
+    # Only server-generated dates and numbers. No customer or fulfillment details.
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Date (UTC)", "Revenue (USDT)", "Profit (USDT)", "Revenue (INR)",
+                     "Profit (INR)", "Completed orders", "New users"])
+    for row in series:
+        writer.writerow([row["day"], row["revenue"], row["profit"],
+                         f'{row["revenue"] * RATE["inr"]:.2f}', f'{row["profit"] * RATE["inr"]:.2f}',
+                         row["orders"], row["users"]])
+    return output.getvalue().encode("utf-8-sig")
+
+
+def trend_chart(series):
+    points = [[d["day"], float(d["revenue"] * RATE["inr"]), float(d["profit"] * RATE["inr"]),
+               d["orders"], d["users"]] for d in series]
+    return f"""<section class="panel chart-box">
+    <div class="section-title"><h2>Performance</h2>
+    <div class="plot-mode"><button aria-pressed="true" data-mode="sales">Sales</button>
+    <button aria-pressed="false" data-mode="activity">Activity</button></div></div>
+    <div class="series-key"><span>Revenue</span><span>Profit</span></div>
+    <div class="plot" data-points="{e(json.dumps(points))}" role="slider" tabindex="0"
+      aria-label="Daily results, UTC. Use the arrow keys to explore." aria-valuemin="1" aria-valuemax="{len(series)}">
+    <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div></div></section>"""
+
+
+def product_icon(name, prefix):
+    slug = simpleicons_slug({"name": name})
+    if slug in BRAND_ICONS:
+        return (f'<span class="app-icon app-{slug}"><svg aria-hidden="true">'
+                f'<use href="{prefix}/ui/brands.svg#{slug}"/></svg></span>')
+    return f'<span class="app-icon">{initials(name)}</span>'
+
+
+def ranking(x, products, rank, days):
+    choices = [("sales", "Revenue"), ("units", "Units sold"), ("all", "All time")]
+    options = "".join(f'<option value="{key}"{" selected" if key == rank else ""}>{label}</option>'
+                      for key, label in choices)
+    rows = ""
+    for p in products:
+        name = e(p["name"])
+        rows += (f'<li>{product_icon(p["name"], x.p)}<div><b title="{name}">{name}</b>'
+                 f'<small>{p["qty"]:,} sold</small></div><strong>{inr_only(p["revenue"])}</strong></li>')
+    return (f'<section class="panel ranking" id="ranking"><div class="section-title"><h2>Top products</h2>'
+            f'<form method="get"><input type="hidden" name="days" value="{days}">'
+            f'<select name="rank" aria-label="Rank products by" onchange="this.form.submit()">{options}</select></form></div>'
+            + (f'<ol>{rows}</ol>' if rows else '<p class="empty">No product sales in this period.</p>') + '</section>')
+
+
+def order_feed(x, orders):
+    rows = []
+    for o in orders:
+        oid, name = o["order_id"], o["product_name"] or "Unknown product"
+        due = o["charged"] if o["charged"] is not None else o["held"]
+        rows.append([f'<a href="{x.p}/orders?{e(urlencode({"q": oid}))}">{e(oid)}</a>',
+                     f'<div class="order-name" title="{e(name)}">{e(name)}</div>',
+                     inr_only(due or 0), status_pill(o["status"])])
+    return (f'<section class="panel order-feed"><div class="section-title"><h2>Recent orders</h2>'
+            f'<a href="{x.p}/orders">View all {ic("arrow")}</a></div>'
+            + table(["Order ID", "Product", "Amount", "Status"], rows, "No orders yet", "mini-table") + "</section>")
+
+
+async def inventory_alerts(db):
+    try:
+        products = await stock.listings(db, admin=True)
+    except (DBError, stock.StockError, httpx.HTTPError):
+        log.warning("Could not load inventory alerts")
+        return None
+    return [p for p in products if p["active"] and p["available"] <= p["low_at"]]
+
+
+def attention(x, review, alerts):
+    sold = sum(p["available"] == 0 for p in alerts) if alerts is not None else None
+    low = len(alerts) - sold if alerts is not None else None
+    links = [
+        ("Orders to review", "orders?status=review", "orders", review),
+        ("Out of stock", "inventory?stock=out", "box", sold),
+        ("Low stock", "inventory?stock=low", "alert", low),
+    ]
+    rows = "".join(f'<a href="{x.p}/{url}">{ic(icon)}{label}'
+                   f'<b class="{"flagged" if count else ""}">{count if count is not None else "Unavailable"}</b>'
+                   f'{ic("right")}</a>' for label, url, icon, count in links)
+    return (f'<section class="panel attention"><h2>Needs attention</h2>{rows}'
+            f'<a href="{x.p}/inventory" class="inventory-link">Manage inventory {ic("arrow")}</a></section>')
+
+
+def lifetime(st):
+    profit = Decimal(str(st["revenue"])) - Decimal(str(st["cost"]))
+    items = [("Revenue", inr_only(st["revenue"])), ("Profit", inr_only(profit)),
+             ("Orders", f'{st["orders"]:,}'), ("Users", f'{st["users"]:,}'),
+             ("Wallet balances", inr_only(st["balances"], up=False)), ("Deposits", inr_only(st["deposits"])),
+             ("Per referral", credit_usdt(C.INVITE_REWARD))]
+    return '<section class="panel lifetime"><h2>All-time overview</h2><dl>' + "".join(
+        f'<div><dt>{label}</dt><dd>{value}</dd></div>' for label, value in items) + '</dl></section>'
 
 
 def kpi(label: str, value, note: str, icon: str, hero: bool = False) -> str:
@@ -573,55 +373,100 @@ async def optional_deposits(request):
         return None
 
 
-async def r_dashboard(x, days=14):
-    st, series, top, recent = await asyncio.gather(
-        x.db.stats(), x.db.series(days), x.db.top_products(6), optional_deposits(D.recent(x.db)))
-    profit = Decimal(str(st["revenue"])) - Decimal(str(st["cost"]))
-    week = sum((s["revenue"] for s in series[-7:]), Decimal(0))
-    wprofit = sum((s["profit"] for s in series[-7:]), Decimal(0))
-    new_users = sum(s["users"] for s in series[-7:])
-    week_orders = sum(s["orders"] for s in series[-7:])
-    review = int(st["review"])
-    kp = "".join([
-        kpi("Revenue", inr_only(st["revenue"]), f"{e(usdt(st['revenue']))} · {e(inr_only(week))} last 7 days", "trend", hero=True),
-        kpi("Profit", inr_only(profit), f"{e(usdt(profit))} · {e(inr_only(wprofit))} last 7 days", "coins"),
-        kpi("Completed orders", f'{st["orders"]:,}' if isinstance(st["orders"], int) else st["orders"], f"{week_orders} in the last 7 days", "cart"),
-        kpi("Users", f'{st["users"]:,}' if isinstance(st["users"], int) else st["users"], f"+{new_users} in the last 7 days", "users"),
-    ])
-    review_row = (f'<div class="stat warn"><div class="ic">{ic("alert")}</div><div class="t"><b>Orders needing review</b><span>{review}</span></div>'
-                  f'<a class="btn g s" href="{x.p}/orders?status=review">Open queue</a></div>') if review else (
-        f'<div class="stat"><div class="ic" style="color:var(--gr)">{ic("check")}</div><div class="t"><b>Orders needing review</b><span>All clear</span></div></div>')
-    side = (f'<div class="panel"><div class="ph-in"><div><h2>Money in the system</h2><p>Live totals</p></div></div>'
-            f'<div class="stat"><div class="ic">{ic("deposits")}</div><div class="t"><b>Wallet liabilities</b><span>{e(inr_only(st["balances"], up=False))}</span><small class="mu"> {e(usdt(st["balances"]))}</small></div></div>'
-            f'<div class="stat"><div class="ic">{ic("coins")}</div><div class="t"><b>Total deposits</b><span>{e(inr_only(st["deposits"]))}</span><small class="mu"> {e(usdt(st["deposits"]))}</small></div><a class="btn g s" href="{x.p}/deposits">View</a></div>'
-            f'<div class="stat"><div class="ic">{ic("users")}</div><div class="t"><b>Referral bonus per invite</b><span>{e(credit_usdt(C.INVITE_REWARD))}</span></div></div>'
-            f'{review_row}</div>')
-    chart = (f'<div class="panel"><div class="ph-in"><div><h2>Sales trend</h2><p>Last {days} days (UTC), in rupees</p></div>'
-             f'<div class="legend"><span><i style="background:var(--ac)"></i>Revenue</span><span><i style="background:var(--gr)"></i>Profit</span></div></div>{trend_chart(series)}</div>')
-    mx = max([float(t["revenue"]) for t in top] + [1.0])
-    trows = [[person(t["name"], seed=t["name"]), f'{t["qty"]:,}' if isinstance(t["qty"], int) else t["qty"], rs(t["revenue"]),
-              f'<div class="bar"><i style="width:{max(4, 100*float(t["revenue"])/mx):.0f}%"></i></div>'] for t in top]
-    tp = table(["Product", "Units sold", "Revenue", "Relative to highest revenue"], trows, "No sales yet")
-    periods = "".join(f'<a class="{"selected" if n == days else ""}" href="?days={n}">{n} days</a>' for n in [7, 14, 30])
-    latest = (f'<div class="dep-caption"><h2>Latest wallet credits</h2><a href="{x.p}/deposits">View depositors {ic("arrow")}</a></div>'
+def day_picker(days):
+    options = "".join(f'<option value="{n}"{" selected" if n == days else ""}>Last {n} days</option>'
+                      for n in (7, 14, 30))
+    return (f'<label>{ic("calendar")}<select name="days" aria-label="Reporting period" '
+            f'onchange="this.form.submit()">{options}</select></label>')
+
+
+def reporting_days(request):
+    return {"7": 7, "30": 30}.get(request.query.get("days"), 14)
+
+
+async def r_dashboard(x, days=14, rank="sales"):
+    st, (series, products), recent, orders, alerts = await asyncio.gather(
+        x.db.stats(), x.db.sales_report(days * 2, product_days=days),
+        optional_deposits(D.recent(x.db)), x.db.list_orders_admin(limit=5), inventory_alerts(x.db))
+    previous, period = series[:days], series[days:]
+    if rank == "all":
+        top = await x.db.top_products(5)
+    else:
+        key = "qty" if rank == "units" else "revenue"
+        top = sorted(products, key=lambda p: p[key], reverse=True)[:5]
+    cards = "".join(metric(label, key, icon, period, previous) for label, key, icon in (
+        ("Revenue", "revenue", "rupee"), ("Profit", "profit", "trend"),
+        ("Orders", "orders", "orders"), ("New users", "users", "users")))
+    tools = (f'<div class="dash-tools"><form method="get"><input type="hidden" name="rank" value="{rank}">'
+             f'{day_picker(days)}</form>'
+             f'<a class="btn" href="?days={days}&amp;export=csv">{ic("download")} Export CSV</a></div>')
+    start, end = (datetime.fromisoformat(d["day"]) for d in (period[0], period[-1]))
+    subtitle = f'{start:%d %b} – {end:%d %b %Y} UTC · vs previous {days} days'
+    latest = (f'<div class="dep-caption"><h2>Latest wallet credits</h2><a href="{x.p}/deposits">View deposits {ic("arrow")}</a></div>'
               + deposit_table(x, recent))
-    return (head("Dashboard", "Lifetime totals and recent activity.", f'<div class="seg" aria-label="Sales trend period">{periods}</div>')
-            + f'<div class="grid">{kp}</div><div class="split">{chart}{side}</div>{latest}<h2>Top products · all time</h2>{tp}')
+    return (head("Dashboard", subtitle, tools) + f'<div class="metrics">{cards}</div>'
+            + f'<div class="overview">{trend_chart(period)}{ranking(x, top, rank, days)}'
+            + order_feed(x, orders) + attention(x, int(st["review"]), alerts) + '</div>'
+            + lifetime(st) + latest)
 
 
-async def r_users(x, q="", pg=0, banned=""):
+def user_overview(total, counts):
+    # Count all accounts, independently of search filters and table pagination.
+    summary = f'<div class="metric-label"><i>{ic("users")}</i>Total users</div><strong>{total:,}</strong>'
+    if not counts or sum(counts.values()) > total:
+        return (f'<div class="user-overview"><section class="panel user-summary">{summary}</section>'
+                '<section class="panel mu">User growth data is temporarily unavailable.</section></div>')
+    new_users = sum(counts.values())
+    running = total - new_users
+    points = []
+    for day, count in counts.items():
+        running += count
+        points.append([day, count, running])
+    return f"""<div class="user-overview">
+    <section class="panel user-summary">{summary}
+    <div><span>New in {len(counts)} days</span><b>{new_users:,}</b></div>
+    <div><span>Joined today</span><b>{points[-1][1]:,}</b></div></section>
+    <section class="panel chart-box"><div class="section-title"><h2>User growth</h2>
+    <div class="plot-mode"><button aria-pressed="true" data-mode="new">Daily</button>
+    <button aria-pressed="false" data-mode="total">Total</button></div></div>
+    <div class="plot" data-points="{e(json.dumps(points))}" role="slider" tabindex="0"
+      aria-label="Daily user growth, UTC. Use the arrow keys to explore." aria-valuemin="1" aria-valuemax="{len(points)}">
+    <svg aria-hidden="true"></svg><div class="plot-tip" hidden></div></div></section></div>"""
+
+
+async def user_analytics(db, days):
+    async def signups():
+        try:
+            return await db.user_signups(days)
+        except (DBError, httpx.HTTPError):
+            log.warning("User signup history unavailable")
+            return None
+
+    try:
+        counts, stats = await asyncio.gather(signups(), db.stats())
+        return user_overview(int(stats["users"]), counts)
+    except (DBError, httpx.HTTPError):
+        log.warning("User growth data unavailable")
+        return '<p class="mu">User analytics are temporarily unavailable.</p>'
+
+
+async def r_users(x, q="", pg=0, banned="", days=14):
     flt = {"1": True, "0": False}.get(banned)
-    rows_ = await x.db.search_users(q, PAGE + 1, pg * PAGE, flt)
+    rows_, analytics = await asyncio.gather(
+        x.db.search_users(q, PAGE + 1, pg * PAGE, flt), user_analytics(x.db, days))
+    period = (f'<div class="dash-tools"><form method="get"><input type="hidden" name="q" value="{e(q)}">'
+              f'<input type="hidden" name="banned" value="{e(banned)}">{day_picker(days)}</form></div>')
     more = len(rows_) > PAGE
     rows = [[f'<a href="{x.p}/users/{u["tg_id"]}">{person(u["first_name"] or u["tg_id"], ("@" + e(u["username"])) if u["username"] else "no username", u["tg_id"])}</a>',
              f'<code>{u["tg_id"]}</code>', both(u["balance"], up=False), rs(u["total_spent"]),
              '<span class="pill bad">Banned</span>' if u["is_banned"] else '<span class="pill ok">Active</span>', when(u["created_at"])]
             for u in rows_[:PAGE]]
     form = (f'<form class="toolbar" method="get"><div class="search">{ic("search")}<input name="q" value="{e(q)}" placeholder="Search by ID, @username or name"></div>'
-            f'<select name="banned"><option value="">All users</option><option value="1"{" selected" if banned=="1" else ""}>Banned</option>'
-            f'<option value="0"{" selected" if banned=="0" else ""}>Active</option></select><button class="btn">Search</button></form>')
-    return (head("Users", "Everyone who has started the bot, newest first.") + form + table(["User", "Telegram ID", "Balance", "Total spent", "Status", "Joined"], rows, "No users found")
-            + pager(f"{x.p}/users", pg, more, f"&q={e(q)}&banned={e(banned)}"))
+            f'<input type="hidden" name="days" value="{days}"><select name="banned" aria-label="Account status"><option value="">All users</option><option value="1"{" selected" if banned=="1" else ""}>Banned</option>'
+            f'<option value="0"{" selected" if banned=="0" else ""}>Active</option></select><button class="btn">Search</button>'
+            + (f'<a href="{x.p}/users?days={days}">Reset</a>' if q or banned else "") + '</form>')
+    return (head("Users", "All accounts · Daily signups in UTC", period) + analytics + form + table(["User", "Telegram ID", "Balance", "Total spent", "Status", "Joined"], rows, "No users found")
+            + pager(f"{x.p}/users", pg, more, "&amp;" + e(urlencode({"q": q, "banned": banned, "days": days}))))
 
 
 async def r_user(x, uid: int):
@@ -674,19 +519,50 @@ async def r_user(x, uid: int):
             + cards + activity + f'<div style="margin-top:14px">{bal}</div>{msg}{hist}<h2>Recent orders</h2>{table(["Order", "Product", "Qty", "Status", "Amount", "Date"], orows, "No orders yet")}')
 
 
+def order_summary(x, order):
+    uid = order["tg_id"]
+    name = order["product_name"] or "Unknown product"
+    amount = order["charged"]
+    cost = order["cost_usdt"]
+    total = amount if amount is not None else (order["held"] or 0)
+    pnl = "—"
+    if order["status"] == "completed" and amount is not None and cost is not None:
+        pnl = both(Decimal(str(amount)) - Decimal(str(cost)))
+    fields = [
+        ("Product", f'{e(name)} × {order["quantity"]}'),
+        ("Account", f'<a href="{x.p}/users/{uid}">{uid}</a>'),
+        ("Status", status_pill(order["status"])),
+        ("Charged" if amount is not None else "Reserved", both(total)),
+        ("Cost", both(cost) if cost is not None else "—"), ("Profit", pnl),
+        ("Created (UTC)", when(order["created_at"])),
+        ("Completed (UTC)", when(order.get("completed_at"))),
+    ]
+    if order.get("error"):
+        fields.append(("Error", e(order["error"][:300])))
+    info = "".join(f'<dt>{key}</dt><dd>{value}</dd>' for key, value in fields)
+    oid = e(order["order_id"])
+    details = (f'<button type="button" class="btn g s receipt" aria-haspopup="dialog">Details</button>'
+               f'<template><h2>Order details</h2><dl><dt>Order ID<button type="button" class="copy-ref">Copy</button></dt>'
+               f'<dd>{oid}</dd>{info}</dl></template>')
+    return [f'<div class="order-product">{product_icon(name, x.p)}<div><b title="{e(name)}">{e(name)}</b>'
+            f'<small title="{oid}">{oid}</small></div></div>', f'<a href="{x.p}/users/{uid}">{uid}</a>',
+            f'<b>{inr_only(total)}</b><small>{usdt(total)}</small>', status_pill(order["status"]),
+            when(order["created_at"]), details]
+
+
 async def r_orders(x, status="", q="", pg=0):
     rows_ = await x.db.list_orders_admin(status, q, PAGE + 1, pg * PAGE)
     more = len(rows_) > PAGE
-    rows = [[f'<code>{e(o["order_id"])}</code>', f'<a href="{x.p}/users/{o["tg_id"]}">{o["tg_id"]}</a>', e(o["product_name"]), o["quantity"], status_pill(o["status"]),
-             rs(o["charged"] if o["charged"] is not None else (o["held"] or 0)), rs(o["cost_usdt"]) if o["cost_usdt"] is not None else "—",
-             when(o["created_at"]), f'<span class="mu">{e((o["error"] or "")[:60])}</span>'] for o in rows_[:PAGE]]
+    rows = [order_summary(x, order) for order in rows_[:PAGE]]
     opts = "".join(f'<option value="{s}"{" selected" if s==status else ""}>{s.title() if s else "All statuses"}</option>' for s in ["", "completed", "pending", "review", "failed"])
     form = (f'<form class="toolbar" method="get"><div class="search">{ic("search")}<input name="q" value="{e(q)}" placeholder="Order ID or user ID"></div>'
-            f'<select name="status">{opts}</select><button class="btn">Apply filter</button></form>')
+            f'<select name="status" aria-label="Order status">{opts}</select><button class="btn">Apply filter</button>'
+            + (f'<a href="{x.p}/orders">Reset</a>' if q or status else "") + '</form>')
     note = (f'<div class="callout">{ic("alert")}<div>These orders got an uncertain response from the supplier. Check with the supplier before refunding, '
             f'then adjust the user’s wallet manually.</div></div>') if status == "review" else ""
-    return (head("Orders", "Delivered items are never shown here. They are only sent to the buyer.") + note + form
-            + table(["Order", "User", "Product", "Qty", "Status", "Charged", "Cost", "Date", "Error"], rows, "No orders match") + pager(f"{x.p}/orders", pg, more, f"&status={e(status)}&q={e(q)}"))
+    return (head("Orders", "Open an order for costs, profit and fulfillment status.") + note + form
+            + table(["Product / Order ID", "User", "Amount", "Status", "Date (UTC)", ""], rows, "No orders match", "orders-list")
+            + pager(f"{x.p}/orders", pg, more, "&amp;" + e(urlencode({"status": status, "q": q}))))
 
 
 def deposit_url(x, opts=None, **changes):
@@ -1037,7 +913,7 @@ async def r_source(x):
     </div>"""
 
 
-async def r_inventory(x, key, supplier=""):
+async def r_inventory(x, key, supplier="", query="", state=""):
     url = x.p + "/inventory"
     back = f'<a class="btn g" href="{url}">All products</a>'
     if key == "new":
@@ -1068,18 +944,32 @@ async def r_inventory(x, key, supplier=""):
                  + kpi("In stock", sum(p["available"] for p in products), "Including hidden products", "inbox")
                  + kpi("Delivered", sum(p["sold"] for p in products), "All channels", "cart")
                  + kpi("Needs stock", sum(p["available"] <= p["low_at"] for p in live), "Low or sold out", "orders"))
+        filters = {"": "All stock", "low": "Low stock", "out": "Sold out", "ready": "Live", "hidden": "Paused or draft"}
+        if state not in filters:
+            state = ""
+        opts = "".join(f'<option value="{k}"{" selected" if k == state else ""}>{v}</option>' for k, v in filters.items())
+        tools = (f'<form method="get" class="toolbar stock-search"><div class="search">{ic("search")}'
+                 f'<input name="q" value="{e(query)}" placeholder="Product, category or key" aria-label="Search inventory"></div>'
+                 f'<select name="stock" aria-label="Stock status">{opts}</select><button class="btn">Filter</button>'
+                 + (f'<a href="{url}">Reset</a>' if query or state else "") + '</form>')
         rows = []
         for p in products:
             label = stock.status(p)
+            group = {"Low stock": "low", "Sold out": "out", "Live": "ready"}.get(label, "hidden")
+            if state and group != state:
+                continue
+            if query.casefold() not in f'{p["name"]} {p["category"]} {p["key"]}'.casefold():
+                continue
             tone = {"Sold out": "bad", "Low stock": "warn", "Live": "ok"}.get(label, "")
-            rows.append([person(p["name"], e(p["category"])), f'<span class="pill {tone}">{label}</span>',
+            rows.append([f'<div class="order-product">{product_icon(p["name"], x.p)}<div><b>{e(p["name"])}</b>'
+                         f'<small>{e(p["category"])}</small></div></div>', f'<span class="pill {tone}">{label}</span>',
                          e(p["price"]), p["available"], p["sold"], "On" if p["reseller"] else "Off",
                          f'<a class="btn g s" href="{url}?key={p["key"]}">Manage</a>'])
         return (head("My products", "A matching API name shares one listing. Your published stock sells first.",
                      f'<a class="btn" href="{url}?key=new">+ Add product</a>')
-                + f'<div class="grid">{cards}</div><h2>Inventory</h2>'
+                + f'<div class="grid">{cards}</div><h2>Inventory · {len(rows)}</h2>{tools}'
                 + inventory_table(["Product", "Status", "USDT", "Available", "Sold", "Reseller API", ""], rows,
-                        "Add a product to start selling your own stock."))
+                        "No matching products" if query or state else "Add a product to start selling your own stock."))
     if not products:
         raise stock.StockError("Product not found.")
     p = products[0]
@@ -1165,16 +1055,21 @@ async def r_settings(x):
     rows = ""
     for k, (t, label, hint) in C.RUNTIME.items():
         if t == "flag":
-            inp = f'<select name="{k}"><option value="1"{" selected" if v[k] else ""}>On</option><option value="0"{"" if v[k] else " selected"}>Off</option></select>'
+            inp = f'<select id="set-{k}" name="{k}"><option value="1"{" selected" if v[k] else ""}>On</option><option value="0"{"" if v[k] else " selected"}>Off</option></select>'
         else:
-            inp = f'<input name="{k}" value="{e(v[k])}" style="width:100%;min-width:260px">'
+            inp = f'<input id="set-{k}" name="{k}" value="{e(v[k])}">'
         if k == "INVITE_REWARD":
             inp += '<div class="row">' + "".join(
                 f'<button class="btn g s" type="button" onclick="this.form.elements.INVITE_REWARD.value=&quot;{v}&quot;">{v} USDT</button>'
                 for pair in C.INVITE_PRESETS for v in pair) + '</div>'
-        rows += f'<tr><td><b>{e(label)}</b><div class="mu" style="white-space:normal;font-size:12.5px">{e(hint)}</div></td><td style="min-width:300px">{inp}</td></tr>'
-    return (head("Settings", "Changes apply instantly. No redeploy needed.") + f'<form method="post" action="{x.p}/settings">{hidden(x.csrf)}'
-            f'<div class="tw form-table"><table><tbody>{rows}</tbody></table></div><div class="row"><button class="btn">Save settings</button></div></form>')
+        rows += (f'<section class="setting"><div><label for="set-{k}">{e(label)}</label>'
+                 f'<div class="mu">{e(hint)}</div></div><div>{inp}</div></section>')
+    return (head("Settings", "Changes take effect when you save.")
+            + f'<div class="toolbar"><div class="search">{ic("search")}<input type="search" id="settings-search" '
+              'placeholder="Find a setting" aria-label="Find a setting"></div></div>'
+            + f'<form method="post" action="{x.p}/settings">{hidden(x.csrf)}<div class="settings-list">{rows}</div>'
+            + '<p id="no-settings" hidden>No matching settings.</p><div class="settings-save">'
+              '<button class="btn">Save settings</button><button class="btn g" type="reset">Undo changes</button></div></form>')
 
 
 def _preview_js() -> str:
@@ -1307,6 +1202,26 @@ _PREVIEW = ('<div class="bc-preview"><b>Live preview</b><p class="hint">Custom e
             '<div class="bubble" data-bc-preview></div></div>')
 
 
+def compose_tools():
+    options = []
+    seen = set()
+    for slot in ["gemini", *theme.SLOTS]:
+        emoji_id = theme.emoji_id(slot)
+        if not emoji_id or not emoji_id.isdecimal() or emoji_id in seen:
+            continue
+        seen.add(emoji_id)
+        name = theme.SLOT_LABEL.get(slot, "Gemini")
+        fallback = theme.GLYPH[slot]
+        options.append(f'<option value="{emoji_id}" data-glyph="{e(fallback)}">{e(fallback)} {e(name)}</option>')
+    return ('<div class="compose-tools" role="group" aria-label="Telegram formatting">'
+            '<button type="button" data-tag="b" aria-label="Bold"><b>B</b></button>'
+            '<button type="button" data-tag="i" aria-label="Italic"><i>I</i></button>'
+            '<button type="button" data-tag="code" aria-label="Code">&lt;/&gt;</button>'
+            '<button type="button" data-tag="blockquote" aria-label="Quote">Quote</button>'
+            '<select aria-label="Insert premium emoji"><option value="">Premium emoji</option>'
+            + "".join(options) + '</select><small></small></div>')
+
+
 def _broadcast_entry(x, row):
     remaining = row["sent"] - row["deleted"]
     action = row["action"]
@@ -1342,7 +1257,7 @@ def _broadcast_entry(x, row):
         url = x.p + "/broadcast/manage"
         if not row["recovered"]:
             buttons += (f'<details><summary>Edit broadcast</summary><form method="post" action="{url}">'
-                        f'{fields}<textarea name="text" required maxlength="3500">{e(text)}</textarea>{_PREVIEW}'
+                        f'{fields}{compose_tools()}<textarea name="text" required maxlength="3500">{e(text)}</textarea>{_PREVIEW}'
                         f'<label><input type="checkbox" name="confirm" value="yes" required>Apply to {remaining:,} recorded messages</label>'
                         '<button class="btn" name="action" value="edit">Save changes</button></form></details>')
         if broadcasts.can_delete(row["latest"]):
@@ -1421,14 +1336,14 @@ async def r_broadcast(x, pg=0):
     js = ('<script>(function(){var r=document.querySelectorAll("input[name=target]"),o={all:document.getElementById("o-all"),user:document.getElementById("o-user"),group:document.getElementById("o-group")},cf=document.getElementById("bc-confirm"),'
           'g=document.getElementById("bc-group"),c=document.getElementById("bc-custom");function f(){var v=document.querySelector("input[name=target]:checked").value;for(var k in o){if(o[k])o[k].classList.toggle("on",k===v)}cf.style.display=v==="all"?"":"none";'
           'if(c)c.style.display=(v==="group"&&g.value==="custom")?"":"none"}[].forEach.call(r,function(i){i.addEventListener("change",f)});if(g)g.addEventListener("change",f);f()})();</script>')
-    form = (f'{css}<form method="post" action="{x.p}/broadcast" class="panel bc-compose">{hidden(x.csrf)}<div class="ph-in"><div><h2>Send a message</h2><p>Telegram HTML works: &lt;b&gt;bold&lt;/b&gt;, &lt;i&gt;italic&lt;/i&gt;, &lt;a href="…"&gt;link&lt;/a&gt;</p></div></div>'
+    form = (f'{css}<form method="post" action="{x.p}/broadcast" class="panel bc-compose">{hidden(x.csrf)}<div class="ph-in"><div><h2>New message</h2><p>Choose an audience, then write your message.</p></div></div>'
             f'<div class="segs">{tabs}</div>'
             f'<div class="opt on" id="o-all"><select name="segment">{seg_opts}</select>'
-            f'<p class="hint">Segmented sends get fewer blocks and stop-alerts than blasting everyone.</p></div>'
+            f'<p class="hint">Only users in this segment will receive the message.</p></div>'
             f'<div class="opt" id="o-user"><input name="user" placeholder="Telegram ID or @username" style="width:100%"></div>'
             f'<div class="opt" id="o-group">{gsel}<div style="margin-top:10px"><input name="chat_id" id="bc-custom" placeholder="-1001234567890 or @channelname" style="width:100%;display:none"></div>'
             f'<p class="hint">The bot must be an admin of the group or channel, with permission to post.</p></div>'
-            f'<textarea name="text" placeholder="Write your message" maxlength="3500" required></textarea>{_PREVIEW}'
+            f'<div class="composer"><div>{compose_tools()}<textarea name="text" aria-label="Broadcast message" placeholder="Write a message or paste Telegram HTML" maxlength="3500" required></textarea></div>{_PREVIEW}</div>'
             f'<div class="row"><label class="mu"><input type="checkbox" name="pin" value="1">Pin this message</label>'
             f'<label class="mu"><input type="checkbox" name="pin_loud" value="1">Notify members when pinned</label></div>'
             f'<div class="row"><label class="mu" id="bc-confirm"><input type="checkbox" name="confirm">I confirm this goes to the selected segment</label><button class="btn">Send</button></div></form>{js}')
@@ -1622,7 +1537,7 @@ def setup(app: web.Application, ctx):
     def html_resp(body, status=200):
         r = web.Response(text=body, status=status, content_type="text/html")
         r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
-                          "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"})
+                          "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"})
         return r
 
     def flash_redirect(path, msg, ok=True):
@@ -1645,13 +1560,14 @@ def setup(app: web.Application, ctx):
         errbox = f'<div class="flash bad inline" role="alert">{e(err)}</div>' if err else ""
         bn = e(C.BOT_NAME)
         body = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-                f'<title>Sign in · {bn}</title>{THEME_JS}<style>{CSS}</style></head><body><div class="auth">'
-                f'<section class="art"><div class="brand"><div class="logo">{initials(C.BOT_NAME)[:1]}</div><div><b>{bn}</b><small>Admin console</small></div></div>'
-                f'<div><h2 class="big">Run your store from one calm place.</h2><p>Orders, wallets, pricing and every message your bot sends, all in one console.</p></div>'
-                f'<div class="foot">Private area. Every action is recorded in the audit log.</div></section>'
-                f'<section class="form"><div class="box"><h1>Welcome back</h1><p class="sub">Sign in to manage your store.</p>{errbox}'
-                f'<form method="post" action="{P}/login"><div class="fld"><label for="pw">Admin password</label><input id="pw" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" autofocus required></div>'
-                f'<button class="btn">Sign in</button></form></div></section></div></body></html>')
+                f'<title>Sign in · {bn}</title>{THEME_JS}{ui_files(P)}</head><body>'
+                f'<main class="auth"><section class="box"><div class="brand"><img src="{P}/ui/mark.svg" width="40" alt="">'
+                f'<div><b>{bn}</b><small>Admin panel</small></div></div>'
+                f'<h1>Admin sign in</h1><p class="sub">Enter your password to manage your store.</p>{errbox}'
+                f'<form method="post" action="{P}/login"><label for="pw">Admin password</label>'
+                f'<div class="password"><input id="pw" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" autofocus required>'
+                f'<button type="button" id="reveal" class="ib" aria-label="Show password" aria-pressed="false">{ic("eye")}</button></div>'
+                f'<button class="btn">{ic("lock")}Sign in</button></form></section></main></body></html>')
         return html_resp(body)
 
     async def login_post(request):
@@ -1682,11 +1598,21 @@ def setup(app: web.Application, ctx):
 
     # ---- read pages
     async def h_dash(request, x, form):
-        days = {"7": 7, "30": 30}.get(request.query.get("days"), 14)
-        return render(request, x, "Dashboard", await r_dashboard(x, days), "")
+        days = reporting_days(request)
+        rank = request.query.get("rank")
+        if rank not in ("sales", "units", "all"):
+            rank = "sales"
+        if request.query.get("export") == "csv":
+            series = await x.db.series(days)
+            await x.db.audit("web", "sales_export", str(days), "Daily totals")
+            return web.Response(body=report_csv(series), content_type="text/csv", charset="utf-8", headers={
+                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'attachment; filename="sales-{series[-1]["day"]}-{days}d.csv"'})
+        return render(request, x, "Dashboard", await r_dashboard(x, days, rank), "")
 
     async def h_users(request, x, form):
-        return render(request, x, "Users", await r_users(x, request.query.get("q", ""), pgn(request), request.query.get("banned", "")), "users")
+        return render(request, x, "Users", await r_users(x, request.query.get("q", ""), pgn(request), request.query.get("banned", ""),
+                                                         reporting_days(request)), "users")
 
     async def h_user(request, x, form):
         try:
@@ -1750,7 +1676,8 @@ def setup(app: web.Application, ctx):
     async def h_inventory(request, x, form):
         key = request.query.get("key", "")
         try:
-            body = await r_inventory(x, key, request.query.get("supplier", ""))
+            body = await r_inventory(x, key, request.query.get("supplier", ""),
+                                     request.query.get("q", "").strip(), request.query.get("stock", ""))
         except stock.StockError as exc:
             body = head("My products", e(exc))
         return render(request, x, "My products", body, "inventory")
@@ -1964,7 +1891,18 @@ def setup(app: web.Application, ctx):
         await x.db.audit("web", "webbc_send_start", segment, text[:80] + (" [pin]" if pin else ""))
         flash_redirect(path, "Broadcast started.")
 
+    # Fixed public assets only. The admin also works with the storefront disabled.
+    assets = {name: ASSETS / name for name in ("dm.woff2", "mark.svg", "brands.svg")}
+    assets.update({name: UI / name for name in ("admin.css", "admin.js")})
+
+    async def ui_asset(request):
+        path = assets.get(request.match_info["name"])
+        if not path:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
     R = app.router
+    R.add_get(P + "/ui/{name}", ui_asset)
     R.add_get(P + "/login", login_get)
     R.add_post(P + "/login", login_post)
     R.add_post(P + "/logout", authed(logout))

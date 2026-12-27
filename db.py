@@ -460,19 +460,37 @@ class DB:
             params["status"] = f"eq.{status}"
         return await self._req("GET", "/deposits", params=params)
 
+    async def user_signups(self, days, *, today=None):
+        """All registered accounts by UTC creation date, including days with zero signups."""
+        if today is None:
+            today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=days - 1)
+        counts = {(start + timedelta(days=i)).date().isoformat(): 0 for i in range(days)}
+        users = await self._fetch_all("/users", {"select": "created_at",
+            "created_at": "gte." + start.isoformat()}, "created_at,tg_id")
+        for user in users:
+            day = str(user["created_at"])[:10]
+            if day in counts:
+                counts[day] += 1
+        return counts
+
     async def series(self, days: int = 14):
-        """Per-day revenue/profit/orders/new users for the dashboard chart (computed in Python)."""
-        from datetime import timedelta
+        series, _ = await self.sales_report(days)
+        return series
+
+    async def sales_report(self, days: int, *, product_days: int = 0):
+        """Daily UTC metrics plus product totals for the trailing reporting window."""
+        products = {}
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         start = today - timedelta(days=days-1)
         since = "gte." + start.isoformat()
-        orders = await self._fetch_all("/orders", {"select": "created_at,charged,cost_usdt",
+        fields = "created_at,charged,cost_usdt" + (",product_name,quantity" if product_days else "")
+        rank_from = (today - timedelta(days=product_days - 1)).date().isoformat()
+        orders = await self._fetch_all("/orders", {"select": fields,
             "status": "eq.completed", "created_at": since}, "created_at,id")
-        users = await self._fetch_all("/users", {"select": "created_at", "created_at": since}, "created_at,tg_id")
-        out = {}
-        for i in range(days):
-            day = (start + timedelta(days=i)).strftime("%Y-%m-%d")
-            out[day] = {"day": day, "revenue": Decimal(0), "profit": Decimal(0), "orders": 0, "users": 0}
+        counts = await self.user_signups(days, today=today)
+        out = {day: {"day": day, "revenue": Decimal(0), "profit": Decimal(0), "orders": 0, "users": count}
+               for day, count in counts.items()}
         for o in orders:
             k = str(o["created_at"])[:10]
             if k in out:
@@ -480,11 +498,12 @@ class DB:
                 out[k]["revenue"] += ch
                 out[k]["profit"] += ch - _dec(o["cost_usdt"] or 0)
                 out[k]["orders"] += 1
-        for u in users:
-            k = str(u["created_at"])[:10]
-            if k in out:
-                out[k]["users"] += 1
-        return list(out.values())
+                if product_days and k >= rank_from:
+                    name = o["product_name"] or "Unknown product"
+                    item = products.setdefault(name, dict(name=name, qty=0, revenue=Decimal(0)))
+                    item["qty"] += int(o["quantity"] or 0)
+                    item["revenue"] += ch
+        return list(out.values()), list(products.values())
 
     async def top_products(self, limit=8):
         rows = await self._fetch_all("/orders", {"select": "product_name,quantity,charged",
