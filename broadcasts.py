@@ -145,8 +145,11 @@ class Manager:
             return [uid, m.message_id, sent]
         return None
 
-    async def send_one(self, row, chat, loud, thread):
+    async def send_one(self, row, chat, loud, thread, markup=None):
         kw = {"message_thread_id": int(thread)} if thread else {}
+        if markup is not None:
+            # Telegram's emoji fallback can mutate the keyboard on one failed delivery.
+            kw["reply_markup"] = markup.model_copy(deep=True)
         m = await telegram(self.bot.send_message, chat_id=chat, text=row["text"], **kw)
         if m.message_id <= 0:
             raise InvalidAction("Telegram did not return a usable message ID.")
@@ -161,14 +164,14 @@ class Manager:
                 row["pin_failed"] += 1
         return ref
 
-    async def collect(self, row, ids, loud=False, thread=None, recovery=None):
+    async def collect(self, row, ids, loud=False, thread=None, recovery=None, *, markup=None):
         await self.save(row)
         for offset in range(0, len(ids), BATCH):
             refs = []
             for uid in ids[offset:offset+BATCH]:
                 try:
                     ref = (await self.find_pin(uid, recovery) if recovery else
-                           await self.send_one(row, uid, loud, thread))
+                           await self.send_one(row, uid, loud, thread, markup))
                     if ref:
                         refs.append(ref)
                         row["sent"] += 1
@@ -210,7 +213,7 @@ class Manager:
 
     async def change(self, row, action, text=None):
         row = await self.load(row["id"], str(row["revision"]))
-        if action not in ("edit", "delete") or (action == "edit" and (row["recovered"] or not text)):
+        if action not in ("edit", "delete") or (action == "edit" and (row["recovered"] or row.get("product_alert") or not text)):
             raise InvalidAction("Invalid broadcast action.")
         if action == "delete" and not can_delete(row["latest"]):
             raise InvalidAction("The 48-hour deletion window has closed.")

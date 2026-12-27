@@ -1330,7 +1330,7 @@ def _broadcast_entry(x, row):
     buttons = ""
     if not x.broadcasts.busy and remaining:
         url = x.p + "/broadcast/manage"
-        if not row["recovered"]:
+        if not row["recovered"] and not row.get("product_alert"):
             buttons += (f'<details><summary>Edit broadcast</summary><form method="post" action="{url}">'
                         f'{fields}{compose_tools()}<textarea name="text" required maxlength="3500">{e(text)}</textarea>{_PREVIEW}'
                         f'<label><input type="checkbox" name="confirm" value="yes" required>Apply to {remaining:,} recorded messages</label>'
@@ -1562,7 +1562,7 @@ def setup(app: web.Application, ctx):
     secure = C.BASE_URL.startswith("https")
     ctx.p = P
     ctx.bg = set()
-    ctx.broadcasts = broadcasts.Manager(ctx.db, ctx.bot)
+    ctx.broadcasts = getattr(ctx, "broadcasts", None) or broadcasts.Manager(ctx.db, ctx.bot)
 
     def views(request):
         tok = request.cookies.get("adm")
@@ -1890,8 +1890,8 @@ def setup(app: web.Application, ctx):
         manager = x.broadcasts
         try:
             row = await manager.load(form.get("bid", ""), form.get("revision", ""))
-            if action == "edit" and row["recovered"]:
-                raise broadcasts.InvalidAction("Recovered messages can only be deleted.")
+            if action == "edit" and (row["recovered"] or row.get("product_alert")):
+                raise broadcasts.InvalidAction("This message can only be deleted.")
             if action == "delete" and not broadcasts.can_delete(row["latest"]):
                 raise broadcasts.InvalidAction("The deletion window has closed.")
             manager.start(ctx.bg, manager.change, row, action, text)

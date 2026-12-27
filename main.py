@@ -37,6 +37,7 @@ import gemini
 from aiogram.types import InlineKeyboardButton, ChatMemberUpdated
 import stock_admin
 import bonus
+import broadcasts
 import feed
 import group_cleanup
 import membership
@@ -4672,7 +4673,7 @@ def stop_btn(sid: str):
     return sb(sid, "stop", "alerts_off", "danger")
 
 
-async def _broadcast_alert(bot: Bot, sid: str, p: dict, **extra) -> int:
+def _alert_content(sid: str, p: dict, **extra):
     text = tidy(S.render(sid, C.BOT_NAME, brand=brand_tag(p), name=esc(nice(p["name"])), price=rs(unit_price(p)),
                          stock=f"{p['stock']:,}", max=qty_limit(p), **extra))
     if sid == "alert_stock":  # like CupponHub: green "Buy <product>" with the product logo, red "Stop Alerts"
@@ -4680,9 +4681,15 @@ async def _broadcast_alert(bot: Bot, sid: str, p: dict, **extra) -> int:
                     price=rs(unit_price(p)), total=f"{p['stock']:,}")],
                 [stop_btn(sid)])
     else:
-        mk = kb([sb(sid, "buy", f"p:{p['key']}", "primary")],
+        logo = T.CHATGPT_LOGO if T.chatgpt_brand(p) and S.icon_is_on(sid, "buy") else None
+        mk = kb([sb(sid, "buy", f"p:{p['key']}", "primary", icon=logo)],
                 [sb(sid, "shop", "shop")] if sid != "alert_restock" else None,  # restock alert: only the Buy button
                 [stop_btn(sid)])
+    return text, mk
+
+
+async def _broadcast_alert(bot: Bot, sid: str, p: dict, **extra) -> int:
+    text, mk = _alert_content(sid, p, **extra)
     src = T.logo_src(p)
     sent = 0
     fx = {"alert_restock": FX_FIRE, "alert_stock": FX_FIRE, "alert_price": FX_LIKE, "alert_new": FX_PARTY}.get(sid)  # animated effect per alert type
@@ -4709,6 +4716,83 @@ async def _broadcast_alert(bot: Bot, sid: str, p: dict, **extra) -> int:
             log.exception("alert send failed uid=%s", uid)
         await asyncio.sleep(0.05)  # ~20 msg/s, under Telegram's broadcast limit
     return sent
+
+
+# The original automatic alert did not record Telegram message IDs. Only offer
+# a new, explicitly confirmed delivery, never a best-guess deletion.
+_gpt_preview = {}
+
+
+async def _gpt_listing():
+    own = await stock.catalog(db)
+    matches = [p for p in own.values() if stock.local(p["key"]) and p["stock"] > 0
+               and re.fullmatch(r"chat ?gpt business 1 ?m(?:onth)?(?: (?:redeem|reedem) link)?",
+                                re.sub(r"[\s_-]+", " ", p["name"]).strip(), re.I)]
+    return matches[0] if len(matches) == 1 else None
+
+
+@router.message(Command("fixchatgpt"))
+async def cmd_fixchatgpt(m: Message, broadcast_manager: broadcasts.Manager):
+    if m.chat.type != "private" or not is_admin(m.from_user.id):
+        return
+    if broadcast_manager.busy:
+        return await m.answer("Another broadcast is in progress. Try again after it finishes.")
+    uid = m.from_user.id
+    _gpt_preview.pop(uid, None)
+    p = await _gpt_listing()
+    if not p:
+        return await m.answer("Need exactly one active ChatGPT Business 1 Month listing in My Products with stock.")
+    text, markup = _alert_content("alert_new", p)
+    if T.CHATGPT_LOGO not in text or not T.CE["on"]:
+        return await m.answer("Check premium emojis and the {brand} field in the new product alert template.")
+    audience = set(await db.all_user_ids(alerts_only=True))
+    if not audience:
+        return await m.answer("Nobody currently has product alerts enabled.")
+    preview = await m.answer(text, reply_markup=markup.model_copy(deep=True))
+    if not any(e.custom_emoji_id == T.CHATGPT_LOGO for e in preview.entities or []):
+        return await m.answer("Telegram did not show the ChatGPT emoji. No alert sent.")
+    token = uuid.uuid4().hex
+    _gpt_preview[uid] = (token, time.monotonic() + 300, p["key"], text, markup, audience)
+    await m.answer(
+        f"<b>Preview above</b> · My Products · <code>{esc(p['key'])}</code>\n"
+        "The old alert can't be deleted without its message IDs. This is a separate message "
+        "for current alert subscribers. Some may see both. Confirm within 5 minutes.",
+        reply_markup=kb([btn(f"Send to up to {len(audience):,} subscribers", "gptsend:" + token, "primary")]))
+
+
+@router.callback_query(F.data.startswith("gptsend:"))
+async def cb_send_chatgpt(cb: CallbackQuery, broadcast_manager: broadcasts.Manager):
+    if not await _guard(cb) or not cb.message or cb.message.chat.type != "private":
+        return
+    uid = cb.from_user.id
+    pending = _gpt_preview.get(uid)
+    if (cb.message.chat.id != uid or not pending or pending[0] != cb.data.removeprefix("gptsend:")
+            or pending[1] <= time.monotonic()):
+        return await cb.answer("Inactive preview. Use /fixchatgpt to review again.", show_alert=True)
+    if broadcast_manager.busy:
+        return await cb.answer("Another broadcast is in progress.", show_alert=True)
+    # Consume before yielding so repeated taps or concurrent admins cannot send twice.
+    _gpt_preview.clear()
+    broadcast_manager.start(_bg, _deliver_gpt_alert, cb.message, broadcast_manager, pending)
+    await cb.answer()
+
+
+async def _deliver_gpt_alert(message: Message, manager: broadcasts.Manager, pending):
+    _, _, key, text, markup, audience = pending
+    try:
+        p = await _gpt_listing()
+        if not p or p["key"] != key or _alert_content("alert_new", p) != (text, markup):
+            return await message.edit_text("The listing or alert changed. Review again with /fixchatgpt.")
+        ids = [u for u in await db.all_user_ids(alerts_only=True) if u in audience]
+        await message.edit_text(f"Sending the corrected alert to {len(ids):,} subscribers…")
+        row = manager.new(text, "ChatGPT · product alert", "send", len(ids))
+        row["product_alert"] = key
+        await manager.collect(row, ids, markup=markup)
+    except Exception:
+        log.exception("Corrected product alert stopped")
+        return await message.edit_text("Delivery interrupted. Check Web Admin → Broadcast history before retrying.")
+    await message.edit_text(f"Corrected alert · {row['sent']:,} sent · {row['failed']:,} failed.\n"
+                            "The earlier alert was not deleted.")
 
 
 async def run_alerts(bot: Bot):
@@ -6429,6 +6513,7 @@ def main():
     global cryptopay
     bot = Bot(C.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = build_dp()
+    dp["broadcast_manager"] = broadcasts.Manager(db, bot)
     dp.shutdown.register(membership.close)
     token = C.CRYPTOBOT_API_TOKEN
     if token and token.isascii() and token.isprintable():
@@ -6524,7 +6609,8 @@ def main():
         RA.setup(app, db=db, supplier=api, get_products=get_products, markup=markup, qty_limit=qty_limit, item_text=_item_text,
                  notify_admins=notify_admins, is_admin=is_admin, bot=bot, feed_purchase=feed.purchase)
     if C.ADMIN_WEB_PASSWORD:
-        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, get_products=get_products, MARKUPS=MARKUPS, markup=markup, set_runtime=set_runtime, E=E, group_targets=admin_group_targets, announce_source=announce_source))
+        webadmin.setup(app, SimpleNamespace(db=db, bot=bot, broadcasts=dp["broadcast_manager"],
+                                            get_products=get_products, MARKUPS=MARKUPS, markup=markup, set_runtime=set_runtime, E=E, group_targets=admin_group_targets, announce_source=announce_source))
     else:
         log.info("Web admin disabled (set ADMIN_WEB_PASSWORD to enable)")
     if upi_enabled():
