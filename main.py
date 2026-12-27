@@ -266,11 +266,12 @@ async def show(ev, text, mk=None, photo=None):
     await edit_ref(ev.bot, (msg.chat.id, msg.message_id, False), text, mk)
 
 
-async def ask(cb: CallbackQuery, state: FSMContext, st, text: str, cancel_cb: str, **data):
+async def ask(cb: CallbackQuery, state: FSMContext, st, text: str, cancel_cb: str, *, markup=None, **data):
     """Prompt for typed input *in the same message*. The reply is deleted and the prompt edited (no spam)."""
     await state.set_state(st)
-    await state.update_data(ref=(cb.message.chat.id, cb.message.message_id, bool(cb.message.photo)), prompt=text, cancel=cancel_cb, **data)
-    await show(cb, text, kb([btn("Cancel", cancel_cb, "danger")]), KEEP)
+    await state.update_data(ref=(cb.message.chat.id, cb.message.message_id, bool(cb.message.photo)),
+                            prompt=text, cancel=cancel_cb, prompt_markup=markup, **data)
+    await show(cb, text, markup or kb([btn("Cancel", cancel_cb, "danger")]), KEEP)
 
 
 async def retry_prompt(m: Message, state: FSMContext, err: str):
@@ -278,7 +279,8 @@ async def retry_prompt(m: Message, state: FSMContext, err: str):
     with suppress(Exception):
         await m.delete()
     if d.get("ref"):
-        await edit_ref(m.bot, d["ref"], f"{E('warning')} {err}\n{d.get('prompt', '')}", kb([btn("Cancel", d.get("cancel", "home"), "danger")]))
+        markup = d.get("prompt_markup") or kb([btn("Cancel", d.get("cancel", "home"), "danger")])
+        await edit_ref(m.bot, d["ref"], f"{E('warning')} {err}\n{d.get('prompt', '')}", markup)
     else:
         await m.answer(err)
 
@@ -2229,14 +2231,39 @@ async def bp_alert(bot: Bot, e: Exception):
             await notify_admins(bot, f"{E('warning')} <b>Binance Pay check failed</b>\n<code>{esc(BP_STAT['err'])}</code>\n{bp_hint(BP_STAT['err'])}")
 
 
+UPI_PRESETS = (100, 250, 500, 1000, 2500, 5000)
+BINANCE_PRESETS = (2, 5, 10, 20)
+
+
+def deposit_amount_rows(amounts, prefix, symbol, minimum, maximum):
+    rows = []
+    for offset, style in ((0, "success"), (3, "primary")):
+        row = [btn(f"{symbol}{amount:,}", f"{prefix}:{amount}", style, icon="none")
+               for amount in amounts[offset:offset + 3] if minimum <= amount <= maximum]
+        if row:
+            rows.append(row)
+    return rows
+
+
 @router.callback_query(F.data == "bp")
 async def cb_bp(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     await cb.answer()
     if not bp_enabled():
         return
+    rows = deposit_amount_rows(BINANCE_PRESETS, "bpa", "+$", C.MIN_DEPOSIT_BINANCE, C.MAX_DEPOSIT_BINANCE)
     await ask(cb, state, BpAmtState.waiting,
-              S.render("binance_amount", C.BOT_NAME, min=money(C.MIN_DEPOSIT_BINANCE), max=money(C.MAX_DEPOSIT_BINANCE)), "dep")
+              S.render("binance_amount", C.BOT_NAME, min=money(C.MIN_DEPOSIT_BINANCE), max=money(C.MAX_DEPOSIT_BINANCE)),
+              "dep", markup=kb(*rows, [btn("Cancel", "dep", "danger")]))
+
+
+@router.callback_query(F.data.startswith("bpa:"))
+async def cb_bp_amount(cb: CallbackQuery, state: FSMContext):
+    await cb.answer()
+    amount = next((n for n in BINANCE_PRESETS if cb.data == f"bpa:{n}"), None)
+    if not bp_enabled() or amount is None or not C.MIN_DEPOSIT_BINANCE <= amount <= C.MAX_DEPOSIT_BINANCE:
+        return
+    await _show_bp_payment(cb, state, Decimal(amount))
 
 
 @router.message(BpAmtState.waiting)
@@ -2251,18 +2278,39 @@ async def msg_bp_amount(m: Message, state: FSMContext):
     base = base.quantize(SIX, rounding=ROUND_DOWN)
     if not (C.MIN_DEPOSIT_BINANCE <= base <= C.MAX_DEPOSIT_BINANCE):
         return await retry_prompt(m, state, bad)
-    d = await state.get_data()
-    await state.clear()
-    with suppress(Exception):
-        await m.delete()
+    await _show_bp_payment(m, state, base)
+
+
+async def _take_amount_prompt(event, state: FSMContext, waiting):
+    """Only the current amount prompt can be consumed, once per selection."""
+    async with locks[event.from_user.id]:
+        if await state.get_state() != waiting.state:
+            return None
+        ref = (await state.get_data()).get("ref")
+        if not ref:
+            return None
+        if isinstance(event, CallbackQuery) and tuple(ref[:2]) != (event.message.chat.id, event.message.message_id):
+            return None
+        await state.clear()
+        return ref
+
+
+async def _show_bp_payment(event, state: FSMContext, base: Decimal):
+    uid = event.from_user.id
+    ref = await _take_amount_prompt(event, state, BpAmtState.waiting)
+    if not ref:
+        return
+    if isinstance(event, Message):
+        with suppress(Exception):
+            await event.delete()
     amt_s = money(base)
     text = S.render("binance_pay", C.BOT_NAME, payid=esc(C.BINANCE_PAY_ID), amount=amt_s)
     mk = kb([sb("binance_pay", "copy", copy=C.BINANCE_PAY_ID)],
             [sb("binance_pay", "submit", f"bpo:{amt_s}", "success")],
             [sb("binance_pay", "back", "dep")])
-    await _out(m, d.get("ref"), text, mk)
-    track(m.from_user.id, "deposit_started", amount=base, meta={"method": "binancepay"})
-    spawn(offer.arm(m.from_user.id))
+    await _out(event, ref, text, mk)
+    track(uid, "deposit_started", amount=base, meta={"method": "binancepay"})
+    spawn(offer.arm(uid))
 
 
 @router.callback_query(F.data.startswith("bpo"))
@@ -2718,13 +2766,12 @@ async def cb_rz(cb: CallbackQuery, state: FSMContext, dbuser: dict):
     if info and info["short"] > 0:
         exact = exact_topup_inr(info["short"])
         rows.append([btn(f"₹{exact:,.0f} · complete pending order", f"rza:{exact}", "success", icon="none")])
-    chips = [a for a in (50, 100, 200, 500) if C.MIN_DEPOSIT_INR <= a <= C.MAX_DEPOSIT_INR]
-    if chips:
-        rows.append([btn(f"₹{a}", f"rza:{a}", "primary", icon="none") for a in chips])
+    rows.extend(deposit_amount_rows(UPI_PRESETS, "rzq", "₹", C.MIN_DEPOSIT_INR, C.MAX_DEPOSIT_INR))
     rows.append([btn("Custom amount", "rzc", icon="none")])
     rows.append(nav("dep"))
-    await show(cb, f"{E('pay')} <b>Add funds · UPI</b>\n\nChoose an amount. Your wallet is credited automatically "
-                   f"after payment (1 USDT = ₹{RATE['inr'].normalize():f}).", kb(*rows))
+    await ask(cb, state, RzState.waiting,
+              f"{E('pay')} <b>Add funds · UPI</b>\n\nChoose an amount or type it in INR. Your wallet is credited automatically "
+              f"after payment (1 USDT = ₹{RATE['inr'].normalize():f}).", "dep", markup=kb(*rows))
 
 
 @router.callback_query(F.data == "rzc")
@@ -2740,12 +2787,22 @@ async def msg_rz_amount(m: Message, state: FSMContext):
         await start_rzp(m, m.from_user.id, amt)
 
 
-@router.callback_query(F.data.startswith("rza:"))
-async def cb_rz_amount(cb: CallbackQuery):
+@router.callback_query(F.data.startswith(("rza:", "rzq:")))
+async def cb_rz_amount(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
-    amt = Decimal(cb.data[4:])
-    if rzp_enabled() and C.MIN_DEPOSIT_INR <= amt <= C.MAX_DEPOSIT_INR:
-        await start_rzp(cb, cb.from_user.id, amt)
+    try:
+        amt = Decimal(cb.data[4:])
+    except ArithmeticError:
+        return
+    if not rzp_enabled() or not amt.is_finite() or not C.MIN_DEPOSIT_INR <= amt <= C.MAX_DEPOSIT_INR:
+        return
+    if cb.data.startswith("rzq:"):
+        if amt not in UPI_PRESETS or not await _take_amount_prompt(cb, state, RzState.waiting):
+            return
+    elif await state.get_state() == RzState.waiting.state:
+        # The pending-order shortcut is also available outside the amount prompt.
+        await state.clear()
+    await start_rzp(cb, cb.from_user.id, amt)
 
 
 async def start_rzp(ev, uid: int, inr_amt: Decimal):
