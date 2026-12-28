@@ -4682,7 +4682,7 @@ def _alert_content(sid: str, p: dict, **extra):
                     price=rs(unit_price(p)), total=f"{p['stock']:,}")],
                 [stop_btn(sid)])
     else:
-        logo = T.CHATGPT_LOGO if T.chatgpt_brand(p) and S.icon_is_on(sid, "buy") else None
+        logo = brand_id(p) if T.chatgpt_brand(p) and S.icon_is_on(sid, "buy") else None
         mk = kb([sb(sid, "buy", f"p:{p['key']}", "primary", icon=logo)],
                 [sb(sid, "shop", "shop")] if sid != "alert_restock" else None,  # restock alert: only the Buy button
                 [stop_btn(sid)])
@@ -4730,13 +4730,14 @@ async def cmd_fixchatgpt(m: Message, broadcast_manager: broadcasts.Manager):
     if not p:
         return await m.answer("Need exactly one active ChatGPT Business 1 Month listing in My Products with stock.")
     text, markup = _alert_content("alert_new", p)
-    if T.CHATGPT_LOGO not in text or not T.CE["on"]:
+    logo = brand_id(p)
+    if not logo or f'emoji-id="{logo}"' not in text or not T.CE["on"]:
         return await m.answer("Check premium emojis and the {brand} field in the new product alert template.")
     audience = set(await db.all_user_ids(alerts_only=True))
     if not audience:
         return await m.answer("Nobody currently has product alerts enabled.")
     preview = await m.answer(text, reply_markup=markup.model_copy(deep=True))
-    if not any(e.custom_emoji_id == T.CHATGPT_LOGO for e in preview.entities or []):
+    if not any(e.custom_emoji_id == logo for e in preview.entities or []):
         return await m.answer("Telegram did not show the ChatGPT emoji. No alert sent.")
     token = uuid.uuid4().hex
     _gpt_preview[uid] = (token, time.monotonic() + 300, p["key"], text, markup, audience)

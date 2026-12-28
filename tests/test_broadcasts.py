@@ -15,6 +15,7 @@ import group_cleanup
 import webadmin as admin
 
 TEXT = '<tg-emoji emoji-id="5364257510951762757">⚡</tg-emoji> <b>Reseller Panel is Live!</b>\n\nBuy &amp; sell'
+STORE_LOGO = "1112223334445556667"  # synthetic saved chatgpt mapping
 NOW = datetime.now(timezone.utc) - timedelta(minutes=8)
 
 
@@ -232,12 +233,13 @@ class BroadcastTests(AioHTTPTestCase):
         import main
         p = dict(name="Chat GPT business 1 Month Reedem Link", key="own_0123456789abcdef",
                  price=Decimal("3.00"), stock=1, max=1, own=True)
-        logo = "5238166019989608038"
+        logo = STORE_LOGO
         m = NS(answer=AsyncMock(), from_user=NS(id=55), chat=NS(type="private", id=55), edit_text=AsyncMock())
         m.answer.return_value = NS(entities=[NS(custom_emoji_id=logo)])
         cb = NS(bot=self.bot, from_user=m.from_user, message=m, answer=AsyncMock())
         with (patch.object(main.C, "ADMIN_IDS", [55]), patch.object(main, "db", self.db),
               patch.object(main, "_gpt_preview", {}), patch.dict(main.CE, on=True),
+              patch.dict(main.BRANDS, {"chatgpt": logo}, clear=True),
               patch.object(main.stock, "catalog", AsyncMock(return_value={p["key"]: p}))):
             await main.cmd_fixchatgpt(m, self.manager)
             self.bot.send_message.assert_not_awaited()
@@ -275,12 +277,17 @@ class BroadcastTests(AioHTTPTestCase):
 
     def test_chatgpt_store_and_automatic_alert_logo(self):
         import main
-        logo = "5238166019989608038"
+        logo = STORE_LOGO
         other = "1234567890123456789"
         p = dict(name="Chat GPT business 1 Month Reedem Link", key="own_0123456789abcdef",
                  price=3, stock=1, max=1, own=True)
         with (patch.dict(main.CE, on=True), patch.dict(main.BRANDS,
-              {"gpt":other, "chatgpt":other, "crunchyroll":other, p["key"]:other}, clear=True)):
+              {"gpt":other, "chatgpt":logo, "crunchyroll":other, p["key"]:other}, clear=True)):
+            self.assertIn(f'value="{logo}" data-glyph="🔹">ChatGPT', admin.compose_tools())
+            self.assertEqual(main.brand_id(dict(name="Chat GPT Plus")), logo)
+            self.assertEqual(main.brand_id(dict(name="Chat-GPT Plus")), logo)
+            self.assertEqual(main.brand_id(dict(name="ChatGPT Plus", raw={"emoji_id":"9876543210123456789"})),
+                             "9876543210123456789")
             for linear in (False, True):
                 self.assertEqual(main.shop_item_btn(p, linear).icon_custom_emoji_id, logo)
             self.assertEqual(main.brand_btn("CHATGPT", [p]).icon_custom_emoji_id, logo)
@@ -297,12 +304,24 @@ class BroadcastTests(AioHTTPTestCase):
             self.assertIsNone(main.shop_item_btn(p, False).icon_custom_emoji_id)
 
 
+    def test_chatgpt_without_original_logo_never_uses_stale_alias(self):
+        import main
+        with patch.dict(main.BRANDS, {"gpt":"111111111111", "crunchyroll":"111111111111"}, clear=True):
+            self.assertIsNone(main.brand_id(dict(name="Chat GPT business 1 Month Reedem Link")))
+            self.assertNotIn(">ChatGPT</option>", admin.compose_tools())
+            main.BRANDS["chatgpt"] = main.BRANDS["crunchyroll"]
+            self.assertIsNone(main.brand_id(dict(name="ChatGPT Business")))
+
+
 class ProductAlertTests(AioHTTPTestCase):
     async def get_application(self):
         import main
         from decimal import Decimal
         app, self.ctx = app_with_mocks()
         self.main = main
+        logos = patch.dict(main.BRANDS, {"chatgpt": STORE_LOGO}, clear=True)
+        logos.start()
+        self.addCleanup(logos.stop)
         self.db, self.bot, self.manager = self.ctx.db, self.ctx.bot, self.ctx.alerts
         self.path = admin.C.ADMIN_WEB_PATH + "/broadcast/alerts"
         token = admin.make_token()
@@ -377,7 +396,7 @@ class ProductAlertTests(AioHTTPTestCase):
         for op in (self.bot.edit_message_caption, self.bot.edit_message_text):
             kb = op.await_args.kwargs["reply_markup"].inline_keyboard
             self.assertEqual(kb[0][0].callback_data, "p:public1")
-            self.assertEqual(kb[0][0].icon_custom_emoji_id, self.main.T.CHATGPT_LOGO)
+            self.assertEqual(kb[0][0].icon_custom_emoji_id, STORE_LOGO)
             self.assertEqual(kb[-1][0].callback_data, "alerts_off")
         await self.post(row, "delete")
         self.bot.delete_message.assert_not_awaited()
@@ -442,7 +461,7 @@ class ProductAlertTests(AioHTTPTestCase):
         self.ctx.get_products.assert_not_awaited()
         self.bot.send_message.assert_awaited_once()
         kw = self.bot.send_message.await_args.kwargs
-        self.assertIn("5238166019989608038", kw["text"])
+        self.assertIn(STORE_LOGO, kw["text"])
         self.assertEqual(kw["reply_markup"].inline_keyboard[0][0].callback_data, "p:"+key)
 
     async def test_no_guessing_on_storage_failure_or_ambiguous_photo_result(self):
