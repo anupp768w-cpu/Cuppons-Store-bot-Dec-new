@@ -1289,8 +1289,11 @@ _PREVIEW = ('<div class="bc-preview"><b>Live preview</b><p class="hint">Custom e
 
 
 def compose_tools():
-    options = [f'<option value="{theme.CHATGPT_LOGO}" data-glyph="🔹">ChatGPT</option>']
-    seen = {theme.CHATGPT_LOGO}
+    options, seen = [], set()
+    logo = theme.brand_id({"name": "ChatGPT"})
+    if logo and logo.isdecimal():
+        options.append(f'<option value="{logo}" data-glyph="🔹">ChatGPT</option>')
+        seen.add(logo)
     for slot in ["gemini", *theme.SLOTS]:
         emoji_id = theme.emoji_id(slot)
         if not emoji_id or not emoji_id.isdecimal() or emoji_id in seen:

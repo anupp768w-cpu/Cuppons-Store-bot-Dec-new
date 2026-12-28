@@ -294,27 +294,27 @@ TYPOS = {"linkdin": "linkedin", "linkedn": "linkedin", "likedin": "linkedin", "s
          "chatgtp": "chatgpt", "gemni": "gemini", "canvaa": "canva", "vedio": "video", "youtub ": "youtube "}
 
 
-# Verified Telegram ChatGPT mark (https://t.me/i/emoji/5238166019989608038.json).
-# An emoji pack position and the saved "gpt" alias can both point at another brand.
-CHATGPT_LOGO = "5238166019989608038"
-
-
 def chatgpt_brand(p: dict) -> bool:
     name = re.sub(r"[\s_-]+", " ", str(p.get("name") or "")).strip()
     return bool(re.search(r"\bchat ?gpt\b", name, re.I))
 
 
 def brand_id(p: dict) -> str | None:
-    """Use the verified ChatGPT mark before consulting potentially stale aliases."""
-    if chatgpt_brand(p):
-        return CHATGPT_LOGO
+    """Prefer explicit logos, then the store's brand map, then keyword matches."""
+    chatgpt = chatgpt_brand(p)
+    wrong_logo = BRANDS.get("crunchyroll") if chatgpt else None
     raw = p.get("raw") or {}
     for k in ("custom_emoji_id", "emoji_id", "icon_emoji_id"):
         v = str(raw.get(k) or "")
-        if v.isdigit() and len(v) > 8:
+        if v.isdigit() and len(v) > 8 and v != wrong_logo:
             return v
-    if str(p.get("key", "")).lower() in BRANDS:
-        return BRANDS[str(p["key"]).lower()]
+    explicit = BRANDS.get(str(p.get("key", "")).lower())
+    if explicit and explicit != wrong_logo:
+        return explicit
+    if chatgpt:
+        # "Chat GPT" must use the original ChatGPT mapping, never a loose "gpt" alias.
+        logo = BRANDS.get("chatgpt")
+        return logo if logo != wrong_logo else None
     hay = f"{p.get('name', '')} {p.get('key', '')}".lower()
     for bad, good in TYPOS.items():  # supplier / admin spelling mistakes: "LINKDIN" -> linkedin
         hay = hay.replace(bad, good)
